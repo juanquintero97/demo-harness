@@ -1,0 +1,381 @@
+// Package tools tests the write_file tool.
+package tools
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"demo-harness/internal/agent"
+)
+
+func setupWriteTestDir(t *testing.T) (string, func()) {
+	t.Helper()
+	tmpDir := t.TempDir()
+	return tmpDir, func() {}
+}
+
+func TestWriteFile_Simple(t *testing.T) {
+	baseDir, cleanup := setupWriteTestDir(t)
+	defer cleanup()
+
+	config := DefaultWriteFileConfig(baseDir)
+	tool := NewWriteFileTool(config)
+
+	ctx := context.Background()
+	call := agent.ToolCall{
+		ID:   "call_1",
+		Name: "write_file",
+		Arguments: []byte(`{"path": "test.txt", "content": "Hello, world!"}`),
+	}
+
+	result, _ := tool.Executor.Execute(ctx, call)
+
+	if result.Error != "" {
+		t.Fatalf("Expected no error, got: %s", result.Error)
+	}
+
+	// Verify file was written
+	content, err := os.ReadFile(filepath.Join(baseDir, "test.txt"))
+	if err != nil {
+		t.Fatalf("Failed to read written file: %v", err)
+	}
+	if string(content) != "Hello, world!" {
+		t.Errorf("Expected 'Hello, world!', got: %s", string(content))
+	}
+}
+
+func TestWriteFile_Markdown(t *testing.T) {
+	baseDir, cleanup := setupWriteTestDir(t)
+	defer cleanup()
+
+	config := DefaultWriteFileConfig(baseDir)
+	tool := NewWriteFileTool(config)
+
+	ctx := context.Background()
+	call := agent.ToolCall{
+		ID:   "call_1",
+		Name: "write_file",
+		Arguments: []byte(`{"path": "notes.md", "content": "# Title\n\nContent here"}`),
+	}
+
+	result, _ := tool.Executor.Execute(ctx, call)
+
+	if result.Error != "" {
+		t.Fatalf("Expected no error, got: %s", result.Error)
+	}
+
+	content, err := os.ReadFile(filepath.Join(baseDir, "notes.md"))
+	if err != nil {
+		t.Fatalf("Failed to read written file: %v", err)
+	}
+	if string(content) != "# Title\n\nContent here" {
+		t.Errorf("Content mismatch")
+	}
+}
+
+func TestWriteFile_NestedDirectory(t *testing.T) {
+	baseDir, cleanup := setupWriteTestDir(t)
+	defer cleanup()
+
+	config := DefaultWriteFileConfig(baseDir)
+	tool := NewWriteFileTool(config)
+
+	ctx := context.Background()
+	call := agent.ToolCall{
+		ID:   "call_1",
+		Name: "write_file",
+		Arguments: []byte(`{"path": "subdir/deep/file.md", "content": "Deep content"}`),
+	}
+
+	result, _ := tool.Executor.Execute(ctx, call)
+
+	if result.Error != "" {
+		t.Fatalf("Expected no error, got: %s", result.Error)
+	}
+
+	content, err := os.ReadFile(filepath.Join(baseDir, "subdir", "deep", "file.md"))
+	if err != nil {
+		t.Fatalf("Failed to read written file: %v", err)
+	}
+	if string(content) != "Deep content" {
+		t.Errorf("Content mismatch")
+	}
+}
+
+func TestWriteFile_PathTraversal_DotDot(t *testing.T) {
+	baseDir, cleanup := setupWriteTestDir(t)
+	defer cleanup()
+
+	config := DefaultWriteFileConfig(baseDir)
+	tool := NewWriteFileTool(config)
+
+	ctx := context.Background()
+
+	attacks := []string{
+		"../etc/passwd",
+		"..\\windows\\system32",
+		"subdir/../../etc/passwd",
+		"../../simple.txt",
+		"../simple.txt",
+	}
+
+	for _, attack := range attacks {
+		t.Run(attack, func(t *testing.T) {
+			call := agent.ToolCall{
+				ID:   "call_1",
+				Name: "write_file",
+				Arguments: []byte(`{"path": "` + attack + `", "content": "evil"}`),
+			}
+
+			result, _ := tool.Executor.Execute(ctx, call)
+
+			if result.Error == "" {
+				t.Errorf("Expected error for path traversal '%s', got none", attack)
+			}
+		})
+	}
+}
+
+func TestWriteFile_AbsolutePath(t *testing.T) {
+	baseDir, cleanup := setupWriteTestDir(t)
+	defer cleanup()
+
+	config := DefaultWriteFileConfig(baseDir)
+	tool := NewWriteFileTool(config)
+
+	ctx := context.Background()
+	call := agent.ToolCall{
+		ID:   "call_1",
+		Name: "write_file",
+		Arguments: []byte(`{"path": "/etc/passwd", "content": "evil"}`),
+	}
+
+	result, _ := tool.Executor.Execute(ctx, call)
+
+	if result.Error == "" {
+		t.Fatal("Expected error for absolute path, got none")
+	}
+}
+
+func TestWriteFile_InvalidExtension(t *testing.T) {
+	baseDir, cleanup := setupWriteTestDir(t)
+	defer cleanup()
+
+	config := DefaultWriteFileConfig(baseDir)
+	tool := NewWriteFileTool(config)
+
+	ctx := context.Background()
+
+	invalidExts := []string{
+		"test.exe",
+		"test.sh",
+		"test.py",
+		"test.js",
+		"test.html",
+		"test.json",
+		"test.bin",
+	}
+
+	for _, ext := range invalidExts {
+		t.Run(ext, func(t *testing.T) {
+			call := agent.ToolCall{
+				ID:   "call_1",
+				Name: "write_file",
+				Arguments: []byte(`{"path": "` + ext + `", "content": "test"}`),
+			}
+
+			result, _ := tool.Executor.Execute(ctx, call)
+
+			if result.Error == "" {
+				t.Errorf("Expected error for invalid extension '%s', got none", ext)
+			}
+		})
+	}
+}
+
+func TestWriteFile_ValidExtensions(t *testing.T) {
+	baseDir, cleanup := setupWriteTestDir(t)
+	defer cleanup()
+
+	config := DefaultWriteFileConfig(baseDir)
+	tool := NewWriteFileTool(config)
+
+	ctx := context.Background()
+
+	validExts := []string{
+		"test.txt",
+		"test.md",
+		"test.markdown",
+		"test.MD",
+		"test.TXT",
+		"subdir/test.md",
+	}
+
+	for _, ext := range validExts {
+		t.Run(ext, func(t *testing.T) {
+			call := agent.ToolCall{
+				ID:   "call_1",
+				Name: "write_file",
+				Arguments: []byte(`{"path": "` + ext + `", "content": "test"}`),
+			}
+
+			result, _ := tool.Executor.Execute(ctx, call)
+
+			if result.Error != "" {
+				t.Errorf("Expected no error for valid extension '%s', got: %s", ext, result.Error)
+			}
+		})
+	}
+}
+
+func TestWriteFile_NoOverwrite(t *testing.T) {
+	baseDir, cleanup := setupWriteTestDir(t)
+	defer cleanup()
+
+	// Pre-create file
+	os.WriteFile(filepath.Join(baseDir, "existing.txt"), []byte("original"), 0644)
+
+	config := DefaultWriteFileConfig(baseDir)
+	config.AllowOverwrite = false
+	tool := NewWriteFileTool(config)
+
+	ctx := context.Background()
+	call := agent.ToolCall{
+		ID:   "call_1",
+		Name: "write_file",
+		Arguments: []byte(`{"path": "existing.txt", "content": "new content"}`),
+	}
+
+	result, _ := tool.Executor.Execute(ctx, call)
+
+	if result.Error == "" {
+		t.Fatal("Expected error for overwrite not allowed, got none")
+	}
+}
+
+func TestWriteFile_WithOverwrite(t *testing.T) {
+	baseDir, cleanup := setupWriteTestDir(t)
+	defer cleanup()
+
+	// Pre-create file
+	os.WriteFile(filepath.Join(baseDir, "existing.txt"), []byte("original"), 0644)
+
+	config := DefaultWriteFileConfig(baseDir)
+	config.AllowOverwrite = true
+	tool := NewWriteFileTool(config)
+
+	ctx := context.Background()
+	call := agent.ToolCall{
+		ID:   "call_1",
+		Name: "write_file",
+		Arguments: []byte(`{"path": "existing.txt", "content": "new content"}`),
+	}
+
+	result, _ := tool.Executor.Execute(ctx, call)
+
+	if result.Error != "" {
+		t.Fatalf("Expected no error with overwrite allowed, got: %s", result.Error)
+	}
+
+	content, _ := os.ReadFile(filepath.Join(baseDir, "existing.txt"))
+	if string(content) != "new content" {
+		t.Errorf("File not overwritten")
+	}
+}
+
+func TestWriteFile_SizeLimit(t *testing.T) {
+	baseDir, cleanup := setupWriteTestDir(t)
+	defer cleanup()
+
+	config := DefaultWriteFileConfig(baseDir)
+	config.MaxFileSize = 100 // 100 bytes
+	tool := NewWriteFileTool(config)
+
+	ctx := context.Background()
+	largeContent := string(make([]byte, 200)) // 200 bytes
+	call := agent.ToolCall{
+		ID:   "call_1",
+		Name: "write_file",
+		Arguments: []byte(`{"path": "large.txt", "content": "` + largeContent + `"}`),
+	}
+
+	result, _ := tool.Executor.Execute(ctx, call)
+
+	if result.Error == "" {
+		t.Fatal("Expected error for content exceeding size limit, got none")
+	}
+}
+
+func TestWriteFile_InvalidArguments(t *testing.T) {
+	baseDir, cleanup := setupWriteTestDir(t)
+	defer cleanup()
+
+	config := DefaultWriteFileConfig(baseDir)
+	tool := NewWriteFileTool(config)
+
+	ctx := context.Background()
+
+	// Missing path
+	call := agent.ToolCall{
+		ID:   "call_1",
+		Name: "write_file",
+		Arguments: []byte(`{"content": "test"}`),
+	}
+
+	result, _ := tool.Executor.Execute(ctx, call)
+
+	if result.Error == "" {
+		t.Fatal("Expected error for missing path, got none")
+	}
+
+	// Missing content
+	call = agent.ToolCall{
+		ID:   "call_2",
+		Name: "write_file",
+		Arguments: []byte(`{"path": "test.txt"}`),
+	}
+
+	result, _ = tool.Executor.Execute(ctx, call)
+
+	if result.Error == "" {
+		t.Fatal("Expected error for missing content, got none")
+	}
+
+	// Invalid JSON
+	call = agent.ToolCall{
+		ID:   "call_3",
+		Name: "write_file",
+		Arguments: []byte(`{invalid json`),
+	}
+
+	result, _ = tool.Executor.Execute(ctx, call)
+
+	if result.Error == "" {
+		t.Fatal("Expected error for invalid JSON, got none")
+	}
+}
+
+func TestWriteFile_ContextCancellation(t *testing.T) {
+	baseDir, cleanup := setupWriteTestDir(t)
+	defer cleanup()
+
+	config := DefaultWriteFileConfig(baseDir)
+	tool := NewWriteFileTool(config)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	call := agent.ToolCall{
+		ID:   "call_1",
+		Name: "write_file",
+		Arguments: []byte(`{"path": "test.txt", "content": "test"}`),
+	}
+
+	result, _ := tool.Executor.Execute(ctx, call)
+
+	if result.Error == "" {
+		t.Fatal("Expected error for cancelled context, got none")
+	}
+}
