@@ -40,6 +40,7 @@ demo-harness/
 │   ├── poc6-openrouter.md
 │   ├── ejemplos-uso-cli.md
 │   ├── future-mcp-remote-http.md
+│   ├── ejercicios-poc5-mejora-futura.md
 │   └── Guía de pruebas de concepto arnés de agente en Go.md
 ├── go.mod
 ├── go.sum
@@ -109,13 +110,18 @@ go run ./cmd/openrouter-demo
 - Servidor de prueba con tools: echo, fail, slow
 - 5 tests de integración real (cliente + servidor binario compilado)
 
-### PoC 5: SSE Streaming (`internal/server/`)
-- `SSEServer` con endpoints `/health` y `/chat` (POST)
-- Eventos: `connected`, `message`, `tool_call`, `tool_result`, `done`, `error`
-- Streaming real con `http.Flusher`
-- Cancelación por desconexión del cliente (`r.Context()`)
+### PoC 5: SSE Streaming (`internal/httpapi/`)
+- `Server` con endpoints `GET /health` y `POST /v1/chat`
+- Eventos SSE: `message` (assistant/tool), `tool_call`, `done`, `error`
+- **ResponseController** con `SetWriteDeadline` por evento (no WriteTimeout global)
+- **Middleware con Unwrap()** para que ResponseController funcione a través de wrappers
+- **DTOs públicos** separados del dominio (`chatRequest`, `messageEvent`, `toolCallEvent`, `errorEvent`, `doneEvent`)
+- **Error code mapping**: `timeout`, `canceled`, `max_iterations`, `internal` (sin filtrar detalles)
+- Validación temprana: `MaxBytesReader`, `DisallowUnknownFields`, Accept header
+- Cancelación por desconexión del cliente (`r.Context().Done()`)
 - Apagado graceful con `signal.NotifyContext` + `Server.Shutdown`
-- 8 tests con `httptest`
+- **7 tests con gate pattern** (streaming incremental, cancelación, error sin filtrar, validación, health, Unwrap)
+- **Ejercicios de mejora futura** documentados en `docs/ejercicios-poc5-mejora-futura.md`
 
 ### PoC 6: Integración con Modelo Real - OpenRouter (`internal/provider/`)
 - `OpenRouterProvider` implementa `agent.Provider` (compatibilidad total PoC 1)
@@ -135,3 +141,4 @@ go run ./cmd/openrouter-demo
 - ✅ `context.Context` como primer parámetro en todo
 - ✅ Mocks primero, modelo real después
 - ✅ README por PoC en `docs/poc*.md`
+- ✅ **Ejercicios de mejora futura** (8 items) documentados en `docs/ejercicios-poc5-mejora-futura.md`
