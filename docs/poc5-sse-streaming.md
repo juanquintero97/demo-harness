@@ -1,33 +1,34 @@
-# PoC 5: Microservicio con streaming (SSE)
+# PoC 5: Microservicio con streaming (SSE) - httpapi
 
 ## Qué se probó
 
-Se implementó un servidor HTTP que expone el bucle del agente via Server-Sent Events (SSE):
-- **Endpoint `/health`**: Health check JSON simple
-- **Endpoint `/chat` (POST)**: Recibe mensajes, ejecuta bucle del agente, emite eventos SSE
-- **Eventos SSE**: `connected`, `message`, `tool_call`, `tool_result`, `done`, `error`
-- **Cancelación por desconexión**: Si el cliente cierra la conexión, el contexto de la request se cancela y el agente se detiene
+Se implementó un servidor HTTP (paquete `httpapi`) que expone el bucle del agente via Server-Sent Events (SSE), alineado con los lineamientos del tutorial:
+- **Endpoint `GET /health`**: Health check JSON simple (`{"status":"ok"}`)
+- **Endpoint `POST /v1/chat`**: Recibe mensajes, ejecuta bucle del agente, emite eventos SSE incrementales
+- **Eventos SSE**: `message` (assistant/tool), `tool_call`, `done`, `error`
+- **DTOs públicos separados** de tipos de dominio (`chatRequest`, `messageEvent`, `toolCallEvent`, `errorEvent`, `doneEvent`)
+- **Validación de request**: `MaxBody`, `DisallowUnknownFields`, `Accept: text/event-stream`
+- **Error code mapping**: Sin filtrar detalles internos (`timeout`, `canceled`, `max_iterations`, `internal`)
+- **Middleware de logging** con `Unwrap()` para que `http.ResponseController` funcione
+- **Cancelación por desconexión**: `r.Context().Done()` cancela el agente
 - **Apagado ordenado**: `signal.NotifyContext` + `Server.Shutdown` con timeout
+- **Write deadline por evento**: `ResponseController.SetWriteDeadline` (no `WriteTimeout` global)
 
-## Qué se aprendió
+## Qué se aprendió (alineado con tutorial)
 
-1. **SSE con `http.Flusher`**: Para streaming real, se hace type assertion a `http.Flusher` y se llama `Flush()` después de cada evento. Sin esto, el buffer no se envía hasta el final.
+1. **ResponseController es esencial**: `SetWriteDeadline` por evento, `Flush()` después de cada write. `WriteTimeout` global no permite deadlines individuales.
 
-2. **Headers SSE críticos**:
-   - `Content-Type: text/event-stream`
-   - `Cache-Control: no-cache`
-   - `Connection: keep-alive`
-   - `X-Accel-Buffering: no` (desactiva buffering en nginx/proxy)
+2. **Middleware necesita `Unwrap()`**: Sin `Unwrap()`, `http.ResponseController` ve el wrapper, no el `ResponseWriter` real → `Flush()` falla silenciosamente.
 
-3. **Formato SSE**: Cada evento = `event: nombre\ndata: json\n\n` (doble newline final). El parser del cliente espera este formato.
+3. **DTOs separados**: Mantiene API estable, evita filtrar campos internos, permite versionado.
 
-4. **Detección de desconexión**: `r.Context().Done()` se cierra cuando el cliente cierra la conexión. El agente lo respeta en cada iteración y en tools.
+4. **Error code mapping**: Mapea errores internos a códigos públicos (`timeout`, `canceled`, `internal`) - nunca filtrar detalles.
 
-5. **Timeouts del servidor**: `ReadTimeout`, `WriteTimeout`, `IdleTimeout` previenen conexiones lentas/atascadas.
+5. **Validación temprana**: Body limit, unknown fields, content-type, Accept header antes de abrir stream.
 
-6. **Apagado graceful**: `signal.NotifyContext` captura SIGINT, `Server.Shutdown` espera requests activas (con timeout).
+6. **Tests determinísticos con gate pattern**: Canales para sincronizar producer/consumer en tests de streaming.
 
-7. **Tests con `httptest`**: Simula cliente HTTP real, lee eventos SSE del body, verifica secuencia y contenido.
+7. **Tests de seguridad**: Rechaza JSON inválido, mensajes vacíos, campos desconocidos, body demasiado grande.
 
 ## Qué quedó pendiente
 
@@ -42,20 +43,21 @@ Se implementó un servidor HTTP que expone el bucle del agente via Server-Sent E
 
 ```bash
 # Tests con detector de carreras
-go test -race -v ./internal/server/...
+go test -race -v ./internal/httpapi/...
 
 # Tests repetidos
-go test -race -count=20 ./internal/server/...
+go test -race -count=20 ./internal/httpapi/...
 
 # Linter
-golangci-lint run ./internal/server/...
+golangci-lint run ./internal/httpapi/...
 
 # Demo interactiva (inicia servidor en :8080)
 go run ./cmd/sse-demo
 
 # En otra terminal, probar con curl:
-curl -N -X POST http://localhost:8080/chat \
+curl -N -X POST http://localhost:8080/v1/chat \
   -H 'Content-Type: application/json' \
+  -H 'Accept: text/event-stream' \
   -d '{"messages":[{"role":"user","content":"Hola"}]}'
 
 # Health check:
@@ -65,11 +67,14 @@ curl http://localhost:8080/health
 ## Estructura de archivos
 
 ```
-internal/server/
-├── sse.go              # SSEServer, AgentService, handlers, eventos
-├── mock_provider.go    # StreamingMockProvider, MockToolExecutor para demo/tests
-├── sse_test.go         # 8 tests (health, chat simple, con tool, desconexión, max iter, request inválido, tool not found)
+internal/httpapi/
+├── server.go           # Server, AgentRunner, SSE stream, middleware, error codes, DTOs
+├── mock_tool.go        # MockToolExecutor para demo/tests
+├── server_test.go      # 7 tests (streaming incremental, cancelación, error no filtra, validación request, health, middleware Unwrap)
 
 cmd/sse-demo/
-└── main.go             # Demo completa con logging, graceful shutdown
+└── main.go             # Demo completa con httpapi
+
+cmd/agentd/
+└── main.go             # Servidor producción con tools reales (read_file, write_file, fetch)
 ```

@@ -10,7 +10,7 @@ Este proyecto implementa las **6 PoC** descritas en la guía, todas completadas.
 | 2 | Tool segura para leer archivos | ✅ Completa | `internal/tools/` |
 | 3 | Subagentes en paralelo | ✅ Completa | `internal/subagent/` |
 | 4 | Cliente MCP | ✅ Completa | `internal/mcp/` |
-| 5 | Microservicio con streaming (SSE) | ✅ Completa | `internal/server/` |
+| 5 | Microservicio con streaming (SSE) | ✅ Completa | `internal/httpapi/` |
 | 6 | Integración con modelo real (OpenRouter) | ✅ Completa | `internal/provider/` |
 
 ## Estructura del Proyecto
@@ -19,17 +19,18 @@ Este proyecto implementa las **6 PoC** descritas en la guía, todas completadas.
 demo-harness/
 ├── cmd/
 │   ├── agent-demo/         # Demo PoC 1: bucle del agente
+│   ├── agentd/             # Demo PoC 5/6: servidor HTTP + SSE (producción)
 │   ├── mcp-demo/           # Demo PoC 4: cliente MCP
 │   ├── openrouter-demo/    # Demo PoC 6: agente con OpenRouter real
-│   ├── sse-demo/           # Demo PoC 5: servidor SSE
+│   ├── sse-demo/           # Demo PoC 5: servidor SSE (httpapi)
 │   └── subagent-demo/      # Demo PoC 3: subagentes paralelos
 ├── internal/
 │   ├── agent/              # PoC 1: tipos, mock provider, bucle, tools
+│   ├── httpapi/            # PoC 5: servidor HTTP/SSE con ResponseController, middleware, DTOs
 │   ├── mcp/                # PoC 4: cliente/servidor MCP + test server
 │   ├── provider/           # PoC 6: OpenRouterProvider real
-│   ├── server/             # PoC 5: servidor SSE + mocks streaming
 │   ├── subagent/           # PoC 3: runner con errgroup, cancelación
-│   └── tools/              # PoC 2: read_file tool segura
+│   └── tools/              # PoC 2: read_file, write_file, fetch tools
 ├── docs/
 │   ├── poc1-agent-loop.md
 │   ├── poc2-read-file-tool.md
@@ -37,9 +38,13 @@ demo-harness/
 │   ├── poc4-mcp-client.md
 │   ├── poc5-sse-streaming.md
 │   ├── poc6-openrouter.md
+│   ├── ejemplos-uso-cli.md
+│   ├── future-mcp-remote-http.md
 │   └── Guía de pruebas de concepto arnés de agente en Go.md
 ├── go.mod
-└── go.sum
+├── go.sum
+├── .env.example
+└── .gitignore
 ```
 
 ## Comandos de Validación
