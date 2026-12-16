@@ -15,6 +15,7 @@ import (
 
 	"demo-harness/internal/agent"
 	"demo-harness/internal/httpapi"
+	"demo-harness/internal/provider/openaicompat"
 	"demo-harness/internal/tools"
 )
 
@@ -47,28 +48,21 @@ func run() error {
 
 	// Convert to agent.ToolExecutor map
 	toolExecutors := make(map[string]agent.ToolExecutor)
+	providerTools := make([]openaicompat.ToolSpec, 0, len(registry.List()))
 	for _, def := range registry.List() {
 		toolExecutors[def.Name] = def.Executor
+		params, _ := json.Marshal(def.Parameters)
+		providerTools = append(providerTools, openaicompat.ToolSpec{
+			Name:        def.Name,
+			Description: def.Description,
+			Parameters:  params,
+		})
 	}
 
-	// Create provider (mock for demo, can be swapped for real provider)
-	mockProvider := agent.NewMockProvider([]agent.Message{
-		{
-			Role: agent.RoleAssistant,
-			Content: "I'll use the echo tool to respond.",
-			ToolCalls: []agent.ToolCall{
-				{ID: "c1", Name: "echo", Arguments: json.RawMessage(`{"message":"hello from agentd"}`)},
-			},
-		},
-		{
-			Role:    agent.RoleAssistant,
-			Content: "Done: the echo tool responded.",
-		},
-	})
-
-	// Factory function for creating agent per request
-	newAgent := func(onMessage func(agent.Message)) *httpapi.AgentRunner {
-		return httpapi.NewAgentRunner(mockProvider, toolExecutors, 10, logger)
+	// Build provider based on PROVIDER env var
+	newAgent, err := buildAgentFactory(logger, toolExecutors, providerTools)
+	if err != nil {
+		return err
 	}
 
 	api := httpapi.NewServer(httpapi.ServerConfig{
@@ -109,6 +103,53 @@ func run() error {
 		return fmt.Errorf("forced shutdown: %w", err)
 	}
 	return nil
+}
+
+// buildAgentFactory creates the agent factory based on PROVIDER env var.
+func buildAgentFactory(logger *slog.Logger, toolExecutors map[string]agent.ToolExecutor, providerTools []openaicompat.ToolSpec) (httpapi.NewAgentFunc, error) {
+	provider := os.Getenv("PROVIDER")
+	switch provider {
+	case "", "scripted":
+		// Scripted mock provider for testing without API key
+		mockProvider := agent.NewMockProvider([]agent.Message{
+			{
+				Role: agent.RoleAssistant,
+				Content: "I'll use the echo tool to respond.",
+				ToolCalls: []agent.ToolCall{
+					{ID: "c1", Name: "echo", Arguments: json.RawMessage(`{"message":"hello from agentd"}`)},
+				},
+			},
+			{
+				Role:    agent.RoleAssistant,
+				Content: "Done: the echo tool responded.",
+			},
+		})
+		return func(onMessage func(agent.Message)) *httpapi.AgentRunner {
+			return httpapi.NewAgentRunner(mockProvider, toolExecutors, 10, logger)
+		}, nil
+
+	case "openai":
+		// Real OpenAI-compatible provider (OpenRouter, LiteLLM proxy, etc.)
+		cfg := openaicompat.Config{
+			BaseURL:        os.Getenv("LLM_BASE_URL"),
+			APIKey:         openaicompat.Secret(os.Getenv("LLM_API_KEY")),
+			Model:          os.Getenv("LLM_MODEL"),
+			MaxRetries:     3,
+			Timeout:        60 * time.Second,
+			RetryBaseDelay: 500 * time.Millisecond,
+		}
+		p, err := openaicompat.New(cfg, providerTools)
+		if err != nil {
+			return nil, fmt.Errorf("configure provider: %w", err)
+		}
+		logger.Info("real provider configured", "config", cfg) // key is redacted via Secret
+		return func(onMessage func(agent.Message)) *httpapi.AgentRunner {
+			return httpapi.NewAgentRunner(p, toolExecutors, 8, logger)
+		}, nil
+
+	default:
+		return nil, fmt.Errorf("unknown PROVIDER: %q (use 'scripted' or 'openai')", provider)
+	}
 }
 
 func envOr(key, fallback string) string {

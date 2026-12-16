@@ -11,7 +11,7 @@ Este proyecto implementa las **6 PoC** descritas en la guía, todas completadas.
 | 3 | Subagentes en paralelo | ✅ Completa | `internal/subagent/` |
 | 4 | Cliente MCP | ✅ Completa | `internal/mcp/` |
 | 5 | Microservicio con streaming (SSE) | ✅ Completa | `internal/httpapi/` |
-| 6 | Integración con modelo real (OpenRouter) | ✅ Completa | `internal/provider/` |
+| 6 | Integración con modelo real (OpenAI-compat) | ✅ Completa | `internal/provider/openaicompat/` |
 
 ## Estructura del Proyecto
 
@@ -28,7 +28,7 @@ demo-harness/
 │   ├── agent/              # PoC 1: tipos, mock provider, bucle, tools
 │   ├── httpapi/            # PoC 5: servidor HTTP/SSE con ResponseController, middleware, DTOs
 │   ├── mcp/                # PoC 4: cliente/servidor MCP + test server
-│   ├── provider/           # PoC 6: OpenRouterProvider real
+│   ├── provider/openaicompat/ # PoC 6: Provider OpenAI-compatible con reintentos, Secret type
 │   ├── subagent/           # PoC 3: runner con errgroup, cancelación
 │   └── tools/              # PoC 2: read_file, write_file, fetch tools
 ├── docs/
@@ -41,6 +41,7 @@ demo-harness/
 │   ├── ejemplos-uso-cli.md
 │   ├── future-mcp-remote-http.md
 │   ├── ejercicios-poc5-mejora-futura.md
+│   ├── go-para-typescript-devs.md
 │   └── Guía de pruebas de concepto arnés de agente en Go.md
 ├── go.mod
 ├── go.sum
@@ -123,14 +124,17 @@ go run ./cmd/openrouter-demo
 - **7 tests con gate pattern** (streaming incremental, cancelación, error sin filtrar, validación, health, Unwrap)
 - **Ejercicios de mejora futura** documentados en `docs/ejercicios-poc5-mejora-futura.md`
 
-### PoC 6: Integración con Modelo Real - OpenRouter (`internal/provider/`)
-- `OpenRouterProvider` implementa `agent.Provider` (compatibilidad total PoC 1)
-- API OpenRouter compatible OpenAI, modelo `openrouter/free` (Free Model Router)
-- **Function Calling/Tools**: pasa definiciones JSON Schema, modelo ejecuta `read_file`
+### PoC 6: Integración con Modelo Real - OpenAI-compatible (`internal/provider/openaicompat/`)
+- `Provider` implementa `agent.Provider` (compatibilidad total PoC 1)
+- Compatible con OpenRouter, LiteLLM proxy, o cualquier API OpenAI-compatible
+- **Function Calling/Tools**: pasa definiciones JSON Schema, modelo ejecuta tools
 - **Streaming SSE**: canales para deltas de contenido y tool calls incrementales
-- Config 100% por env vars: `OPENROUTER_API_KEY`, `OPENROUTER_BASE_URL`, `OPENROUTER_MODEL`
-- Timeouts, reintentos, manejo errores HTTP/API
-- Tests de integración (saltan sin API key)
+- **Tipo `Secret` seguro**: API key nunca aparece en logs, JSON, errores, ni formatting
+- **Reintentos robustos**: backoff exponencial + jitter + `Retry-After`, solo en 429/5xx/red
+- **Config por env vars**: `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`, `MaxRetries`, `Timeout`, `RetryBaseDelay`
+- **Selector `PROVIDER`**: alterna entre `scripted` (mock) y `openai` (real) sin cambiar código
+- **Tests unitarios completos** con `httptest` (protocolo, reintentos, cancelación, key leak) - no requieren API key
+- **Lectura acotada**: `LimitReader` 4MiB respuesta, 512B error body
 
 ## Calidad
 

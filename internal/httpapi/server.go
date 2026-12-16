@@ -56,10 +56,13 @@ type errorEvent struct {
 
 type doneEvent struct{}
 
+// NewAgentFunc creates an AgentRunner for a request, wiring the onMessage callback.
+type NewAgentFunc func(onMessage func(agent.Message)) *AgentRunner
+
 // --- Server Configuration ---
 
 type ServerConfig struct {
-	NewAgent       func(onMessage func(agent.Message)) *AgentRunner
+	NewAgent       NewAgentFunc
 	Logger         *slog.Logger
 	MaxBody        int64
 	RequestTimeout time.Duration
