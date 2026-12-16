@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/joho/godotenv"
 	"demo-harness/internal/agent"
 	"demo-harness/internal/httpapi"
 	"demo-harness/internal/provider/openaicompat"
@@ -48,6 +49,10 @@ func main() {
 }
 
 func run() error {
+	// Load .env file if present (from project root or current dir)
+	projectRoot := findProjectRoot()
+	_ = godotenv.Load(filepath.Join(projectRoot, ".env"))
+
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 
 	sigCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -55,9 +60,6 @@ func run() error {
 
 	baseCtx, cancelBase := context.WithCancel(context.Background())
 	defer cancelBase()
-
-	// Get project root directory
-	projectRoot := findProjectRoot()
 
 	// Create tools
 	registry := tools.NewToolRegistry()
@@ -162,7 +164,7 @@ func buildAgentFactory(logger *slog.Logger, toolExecutors map[string]agent.ToolE
 			APIKey:         openaicompat.Secret(os.Getenv("LLM_API_KEY")),
 			Model:          os.Getenv("LLM_MODEL"),
 			MaxRetries:     3,
-			Timeout:        60 * time.Second,
+			Timeout:        120 * time.Second,  // Aumentado a 120s para prompts multi-paso
 			RetryBaseDelay: 500 * time.Millisecond,
 		}
 		p, err := openaicompat.New(cfg, providerTools)

@@ -143,6 +143,14 @@ go run ./cmd/openrouter-demo
 - **Tests unitarios completos** con `httptest` (protocolo, reintentos, cancelación, key leak) - no requieren API key
 - **Lectura acotada**: `LimitReader` 4MiB respuesta, 512B error body
 
+### Tools disponibles (`internal/tools/`)
+| Tool | Extensiones | Descripción |
+|------|-------------|-------------|
+| `read_file` | `.txt`, `.md`, `.markdown` | Lectura segura con límites de tamaño |
+| `write_file` | `.txt`, `.md`, `.markdown` | Escritura segura, overwrite configurable |
+| `csv_file` | `.csv` | **Nueva** - Lectura/escritura CSV con delimitador configurable, headers, límites de filas |
+| `fetch` | N/A | HTTP/HTTPS a APIs públicas con allow/block list, timeouts |
+
 ## Calidad
 
 - ✅ `go test -race ./...` - Sin data races

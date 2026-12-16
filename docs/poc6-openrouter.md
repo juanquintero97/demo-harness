@@ -69,6 +69,17 @@ Se implementó un proveedor `openaicompat.Provider` genérico compatible con cua
                                    └──────────────────┘
 ```
 
+## Tools disponibles
+
+El proveedor recibe las definiciones de estas tools registradas en `internal/tools/`:
+
+| Tool | Extensiones | Descripción |
+|------|-------------|-------------|
+| `read_file` | `.txt`, `.md`, `.markdown` | Lectura segura con límites de tamaño |
+| `write_file` | `.txt`, `.md`, `.markdown` | Escritura segura, overwrite configurable |
+| `csv_file` | `.csv` | **Nueva** - Lectura/escritura CSV con delimitador configurable, headers, límites de filas |
+| `fetch` | N/A | HTTP/HTTPS a APIs públicas con allow/block list, timeouts |
+
 ## Cómo ejecutarlo
 
 ### Servidor producción (`agentd`)

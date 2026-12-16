@@ -22,6 +22,7 @@ go run ./cmd/openrouter-demo
 |------|-------------|------------|
 | `read_file` | Leer archivos locales (solo .txt, .md, .markdown) | `path` (string) |
 | `write_file` | Escribir archivos locales (solo .txt, .md, .markdown) | `path`, `content` |
+| `csv_file` | **Nueva** - Leer/escribir archivos CSV | `operation` (read/write), `path`, `content` (write), `delimiter`, `has_header`, `max_rows` |
 | `fetch` | Consultar APIs públicas HTTP/HTTPS | `url`, `method`, `headers`, `body` |
 
 ---
@@ -268,6 +269,72 @@ Deberías ver en la salida:
 - `fetch` tool call → respuesta de httpbin
 - `write_file` tool call → archivo creado
 - Respuesta final del modelo confirmando
+
+---
+
+## Casos de uso con `csv_file` (Nueva tool)
+
+### CSV: Exportar datos a CSV
+
+```bash
+# Prompt al agente:
+"Usa csv_file para escribir un archivo usuarios.csv con estos datos: [{\"nombre\": \"Juan\", \"email\": \"juan@ejemplo.com\", \"activo\": true}, {\"nombre\": \"María\", \"email\": \"maria@ejemplo.com\", \"activo\": false}]"
+```
+
+### CSV: Leer y analizar datos
+
+```bash
+# Prompt al agente:
+"Lee el archivo usuarios.csv y dime cuántos usuarios activos hay"
+```
+
+### CSV: Pipeline completo - API → CSV → Análisis
+
+```bash
+# Prompt al agente:
+"1. Haz fetch a https://jsonplaceholder.typicode.com/users
+2. Extrae solo: id, name, email, company.name (como 'company')
+3. Usa csv_file para escribir usuarios.csv con esos datos
+4. Lee el CSV y cuenta cuántos usuarios hay por dominio de email"
+```
+
+### CSV: Conversión JSON → CSV con delimitador personalizado
+
+```bash
+# Prompt al agente:
+"Convierte estos datos a CSV con delimitador ';': [{\"producto\": \"Laptop\", \"precio\": 1200}, {\"producto\": \"Mouse\", \"precio\": 25}]. Guárdalo como productos.csv"
+```
+
+### CSV: Límite de filas para archivos grandes
+
+```bash
+# Prompt al agente:
+"Lee el archivo grande.csv pero solo las primeras 50 filas (incluyendo header)"
+```
+
+---
+
+## Ejemplos de Prompts Compuestos (Actualizado)
+
+### Prompt con CSV + Fetch + Análisis
+
+```
+"Investiga y exporta datos de departamentos colombianos:
+1. Haz fetch a https://api-colombia.com/api/v1/Department
+2. Extrae: nombre, capital, superficie, poblacion
+3. Usa csv_file para escribir departamentos_colombia.csv
+4. Lee el CSV y genera reporte: total departamentos, superficie total, top 5 por población"
+```
+
+### Prompt Multi-formato
+
+```
+"Procesa datos y genera 3 formatos:
+1. Haz fetch a https://api-colombia.com/api/v1/Region
+2. Escribe regiones.md como markdown con tabla
+3. Escribe regiones.csv como CSV con csv_file (delimitador ',', headers)
+4. Verifica que ambos archivos tienen la misma cantidad de registros"
+```
 
 ---
 

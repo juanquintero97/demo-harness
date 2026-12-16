@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/joho/godotenv"
 	"demo-harness/internal/agent"
 	"demo-harness/internal/provider/openaicompat"
 	"demo-harness/internal/tools"
@@ -23,6 +24,9 @@ func main() {
 
 	// Get project root directory (where go.mod is)
 	projectRoot := findProjectRoot()
+
+	// Load .env file if present
+	_ = godotenv.Load(filepath.Join(projectRoot, ".env"))
 
 	// Create tools first
 	registry := tools.NewToolRegistry()
@@ -65,7 +69,7 @@ func main() {
 		APIKey:         openaicompat.Secret(apiKey),
 		Model:          model,
 		MaxRetries:     3,
-		Timeout:        60 * time.Second,
+		Timeout:        120 * time.Second,  // Aumentado a 120s para prompts multi-paso
 		RetryBaseDelay: 500 * time.Millisecond,
 	}
 	openRouterProvider, err := openaicompat.New(cfg, providerTools)

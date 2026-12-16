@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Demo Harness - Tutorial & Guía de Uso (10 min)</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@4.5.0/dist/reveal.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@4.5.0/dist/theme/black.css">
+    <style>
+        .reveal pre code { font-size: 0.55em; line-height: 1.3; }
+        .reveal table { font-size: 0.55em; }
+        .reveal td, .reveal th { padding: 4px 8px; }
+        .small { font-size: 0.7em; }
+        .tiny { font-size: 0.55em; }
+        .highlight { color: #ffeb3b; }
+        .green { color: #4caf50; }
+        .blue { color: #2196f3; }
+        .red { color: #f44336; }
+        .purple { color: #9c27b0; }
+        code { background: #333; padding: 2px 4px; border-radius: 3px; }
+        .tool-badge { display: inline-block; background: #1976d2; color: white; padding: 2px 8px; border-radius: 12px; font-size: 0.7em; margin: 2px; }
+    </style>
+</head>
+<body>
+<div class="reveal">
+<div class="slides">
+
+<!-- SLIDE 1: TITLE -->
+<section data-transition="slide">
+    <h1>Demo Harness</h1>
+    <h3>Arnés de Agente en Go — 6 PoCs Completadas</h3>
+    <p class="small">Tutorial / Guía de Uso — 10 min</p>
+    <p class="tiny">Audiencia: Equipo Técnico | Foco: Live Demo + Code Walkthrough + Casos de Uso</p>
+    <div class="small" style="margin-top: 20px;">
+        <span class="tool-badge">PoC 1</span>
+        <span class="tool-badge">PoC 2</span>
+        <span class="tool-badge">PoC 3</span>
+        <span class="tool-badge">PoC 4</span>
+        <span class="tool-badge">PoC 5</span>
+        <span class="tool-badge">PoC 6</span>
+    </div>
+</section>
+
+<!-- SLIDE 2: AGENDA -->
+<section data-transition="slide">
+    <h2>Agenda (10 min)</h2>
+    <ol style="font-size: 0.8em; line-height: 1.8;">
+        <li><strong>Qué se construyó</strong> — 6 PoCs, arquitectura, tools (2 min)</li>
+        <li><strong>Configuración mínima</strong> — Variables de entorno, .env, ejecutar (1 min)</li>
+        <li><strong>Live Demo</strong> — CLI interactivo con proveedor real (4 min)</li>
+        <li><strong>Code Walkthrough</strong> — Interfaz Provider, tools, AgentLoop (2 min)</li>
+        <li><strong>Casos de uso combinados</strong> — Multi-tools en un solo prompt (1 min)</li>
+    </ol>
+</section>
+
+<!-- SLIDE 3: QUÉ SE CONSTRUYÓ -->
+<section data-transition="slide">
+    <h2>Qué se Construyó — 6 PoCs Progresivas</h2>
+    <table style="width: 100%; font-size: 0.6em;">
+        <thead><tr><th>PoC</th><th>Tema</th><th>Directorio</th><th>Key Takeaway</th></tr></thead>
+        <tbody>
+            <tr><td>1</td><td>Bucle del Agente</td><td><code>internal/agent/</code></td><td>Interfaz <code>Provider</code> (1 método), MockProvider, AgentLoop con ctx</td></tr>
+            <tr><td>2</td><td>Tool Segura Lectura</td><td><code>internal/tools/</code></td><td>Path traversal protection, symlinks, size limits, 13 tests seguridad</td></tr>
+            <tr><td>3</td><td>Subagentes Paralelos</td><td><code>internal/subagent/</code></td><td><code>errgroup.WithContext</code> + <code>SetLimit</code>, cancelación en cascada</td></tr>
+            <tr><td>4</td><td>Cliente MCP</td><td><code>internal/mcp/</code></td><td>JSON-RPC 2.0 sobre stdio, init flow, ListTools/CallTool</td></tr>
+            <tr><td>5</td><td>SSE Streaming</td><td><code>internal/httpapi/</code></td><td>ResponseController + SetWriteDeadline, middleware Unwrap, DTOs</td></tr>
+            <tr><td>6</td><td>Modelo Real (OpenAI-compat)</td><td><code>internal/provider/openaicompat/</code></td><td>Function calling, streaming, Secret type, retries backoff+jitter</td></tr>
+        </tbody>
+    </table>
+    <p class="small green">✅ Todas pasan <code>go test -race -count=20 ./internal/...</code></p>
+</section>
+
+<!-- SLIDE 4: ARQUITECTURA -->
+<section data-transition="slide">
+    <h2>Arquitectura — Diseño por Interfaces</h2>
+    <pre style="font-size: 0.5em;"><code>
+// internal/agent/types.go — Contrato mínimo
+type Provider interface {
+    Complete(ctx context.Context, messages []Message, tools []ToolSpec) (Message, error)
+}
+
+// Cualquier implementación sirve:
+// - MockProvider     (tests, PoC 1-5)
+// - openaicompat.Provider (PoC 6, OpenRouter, LiteLLM, etc.)
+
+// AgentLoop NO cambia al swappear proveedor
+func AgentLoop(ctx, config AgentLoopConfig, messages []Message) ([]Message, error)
+</code></pre>
+    <p class="small">El <b>consumidor define la interfaz</b> — implementaciones intercambiables sin tocar el loop</p>
+</section>
+
+<!-- SLIDE 5: CONFIGURACIÓN MÍNIMA -->
+<section data-transition="slide">
+    <h2>Configuración Mínima — 3 Variables</h2>
+    <h3>Opción A: Archivo <code>.env</code> (recomendado)</h3>
+    <pre style="font-size: 0.55em;"><code># Copia y edita
+cp .env.example .env
+
+# .env
+LLM_API_KEY=sk-or-v1-xxxxxxxxxxxx     # Tu OpenRouter API key
+LLM_BASE_URL=https://openrouter.ai/api/v1
+LLM_MODEL=openrouter/free              # Free Model Router
+</code></pre>
+    <h3>Opción B: Variables de entorno</h3>
+    <pre style="font-size: 0.55em;"><code>export LLM_API_KEY=sk-or-v1-...
+export LLM_BASE_URL=https://openrouter.ai/api/v1
+export LLM_MODEL=openrouter/free
+</code></pre>
+    <h3>Ejecutar</h3>
+    <pre style="font-size: 0.55em;"><code># CLI interactivo (demo)
+go run ./cmd/openrouter-demo
+
+# Servidor HTTP + SSE (producción)
+PROVIDER=openai go run ./cmd/agentd
+# → GET  /health
+# → POST /v1/chat (SSE streaming)
+</code></pre>
+</section>
+
+<!-- SLIDE 6: TOOLS DISPONIBLES -->
+<section data-transition="slide">
+    <h2>Tools Disponibles — 4 Tools Nativas</h2>
+    <table style="width: 100%; font-size: 0.55em;">
+        <thead><tr><th>Tool</th><th>Extensiones</th><th>Operaciones</th><th>Seguridad</th></tr></thead>
+        <tbody>
+            <tr>
+                <td><code>read_file</code></td>
+                <td>.txt, .md, .markdown</td>
+                <td>read</td>
+                <td>Path traversal, symlinks, size limit (10MB)</td>
+            </tr>
+            <tr>
+                <td><code>write_file</code></td>
+                <td>.txt, .md, .markdown</td>
+                <td>write</td>
+                <td>Mismo sandbox, overwrite configurable</td>
+            </tr>
+            <tr>
+                <td><code>csv_file</code></td>
+                <td>.csv</td>
+                <td>read, write</td>
+                <td>Delimiter, headers, max_rows (10k), size limit</td>
+            </tr>
+            <tr>
+                <td><code>fetch</code></td>
+                <td>N/A</td>
+                <td>HTTP/HTTPS</td>
+                <td>Allow/block list, timeout 30s, size limit</td>
+            </tr>
+        </tbody>
+    </table>
+    <p class="small">Todas implementan <code>agent.ToolExecutor</code> — registradas en <code>ToolRegistry</code>, expuestas al modelo vía <code>ToolSpec</code> (JSON Schema)</p>
+</section>
+
+<!-- SLIDE 7: CÓMO SE CONSTRUYERON LAS TOOLS -->
+<section data-transition="slide">
+    <h2>Cómo se Construyeron — Patrón Común</h2>
+    <pre style="font-size: 0.5em;"><code>
+// 1. Config struct con defaults seguros
+type ReadFileConfig struct {
+    BaseDir      string
+    MaxFileSize  int64
+    AllowSymlinks bool
+}
+func DefaultReadFileConfig(baseDir string) ReadFileConfig { ... }
+
+// 2. Executor implementa agent.ToolExecutor
+type readFileExecutor struct { config ReadFileConfig }
+func (e *readFileExecutor) Execute(ctx context.Context, call ToolCall) (ToolResult, error) {
+    // a. Parse args (JSON → struct)
+    // b. Validate & resolve path (seguridad)
+    // c. Check context cancellation
+    // d. Execute I/O con límites (io.LimitReader)
+    // e. Return ToolResult
+}
+
+// 3. Registry + Constructor
+func NewReadFileTool(config ReadFileConfig) ToolDefinition {
+    return ToolDefinition{
+        Name: "read_file",
+        Description: "...",
+        Parameters: map[string]any{...},  // JSON Schema para el modelo
+        Executor: &readFileExecutor{config: config},
+    }
+}
+</code></pre>
+    <p class="small"><b>Puntos clave:</b> Config por defecto segura, path resolution con <code>filepath.Abs</code> + <code>filepath.Rel</code> + <code>EvalSymlinks</code> en base Y target, <code>context.Context</code> en todo, <code>%w</code> para errores</p>
+</section>
+
+<!-- SLIDE 8: LIVE DEMO - CLI INTERACTIVO -->
+<section data-transition="slide">
+    <h2>Live Demo — CLI Interactivo</h2>
+    <pre style="font-size: 0.55em;"><code class="green">$ go run ./cmd/openrouter-demo
+
+=== Demostración con OpenRouter (Free Model Router) ===
+
+Modelo: openrouter/free
+Base URL: https://openrouter.ai/api/v1
+Tools disponibles: 4
+
+--- Modo interactivo ---
+Escribe tu mensaje (o 'salir' para terminar):
+
+Usuario: Lee README.md y haz fetch a https://httpbin.org/get
+</code></pre>
+    <p class="small">El agente decide qué tools usar, las ejecuta en secuencia, y responde con el resultado combinado</p>
+</section>
+
+<!-- SLIDE 9: LIVE DEMO - PROMPT MULTI-TOOL -->
+<section data-transition="slide">
+    <h2>Live Demo — Prompt Multi-Tool (4 tools en 1)</h2>
+    <pre style="font-size: 0.5em;"><code>Usuario: Haz estas 4 cosas:
+1. Haz fetch a https://api-colombia.com/api/v1/Region
+2. Haz fetch a https://api-colombia.com/api/v1/Department
+3. Escribe un archivo report.md con el cruce región→departamentos (habitantes, capital, superficie)
+4. Usa csv_file para escribir departamentos.csv con: [{"departamento":"Antioquia","capital":"Medellín","habitantes":6500000},{"departamento":"Cundinamarca","capital":"Bogotá","habitantes":3000000}]
+salir
+</code></pre>
+    <div style="font-size: 0.55em; margin-top: 10px;">
+        <span class="tool-badge">fetch</span>
+        <span class="tool-badge">fetch</span>
+        <span class="tool-badge">write_file</span>
+        <span class="tool-badge">csv_file</span>
+    </div>
+    <p class="small">El modelo encadena tools automáticamente — <b>tú describes el objetivo, el agente orquesta</b></p>
+</section>
+
+<!-- SLIDE 10: LIVE DEMO - FLUJO DE EVENTOS -->
+<section data-transition="slide">
+    <h2>Live Demo — Flujo de Eventos (Lo que ves)</h2>
+    <pre style="font-size: 0.5em;"><code>Usuario: [tu prompt]
+
+[assistant] 
+    -> Tool call: fetch({"url":"https://api-colombia.com/api/v1/Region"})
+[tool (resultado)] 
+    (tool_call_id: call-xxx) [JSON con 32 regiones]
+
+[assistant] 
+    -> Tool call: fetch({"url":"https://api-colombia.com/api/v1/Department"})
+[tool (resultado)] 
+    (tool_call_id: call-yyy) [JSON con 33 departamentos]
+
+[assistant] 
+    -> Tool call: write_file({"path":"report.md","content":"# Reporte..."})
+[tool (resultado)] 
+    (tool_call_id: call-zzz) File written successfully
+
+[assistant] 
+    -> Tool call: csv_file({"operation":"write","path":"departamentos.csv","content":"[...]"})
+[tool (resultado)] 
+    (tool_call_id: call-www) CSV file written successfully
+
+[assistant] ¡Listo! He generado report.md y departamentos.csv...
+</code></pre>
+</section>
+
+<!-- SLIDE 11: CODE WALKTHROUGH - AGENTLOOP -->
+<section data-transition="slide">
+    <h2>Code Walkthrough — AgentLoop (PoC 1)</h2>
+    <pre style="font-size: 0.5em;"><code>
+// internal/agent/loop.go
+func AgentLoop(ctx context.Context, config AgentLoopConfig, messages []Message) ([]Message, error) {
+    for i := 0; i < config.MaxIterations; i++ {
+        // 1. Check cancellation
+        select {
+        case <-ctx.Done():
+            return messages, ctx.Err()
+        default:
+        }
+
+        // 2. Call provider
+        resp, err := config.Provider.Complete(ctx, messages, config.Tools)
+        if err != nil {
+            return messages, fmt.Errorf("provider complete: %w", err)
+        }
+
+        messages = append(messages, resp)
+
+        // 3. If no tool calls → done
+        if len(resp.ToolCalls) == 0 {
+            return messages, nil
+        }
+
+        // 4. Execute each tool call
+        for _, tc := range resp.ToolCalls {
+            executor, ok := config.Tools[tc.Name]
+            if !ok {
+                result = ToolResult{ToolCallID: tc.ID, Error: "tool not found"}
+            } else {
+                result, _ = executor.Execute(ctx, tc)
+            }
+            messages = append(messages, Message{
+                Role: RoleTool, ToolCallID: tc.ID, Content: result.Content, Error: result.Error
+            })
+        }
+    }
+    return messages, ErrMaxIterations
+}
+</code></pre>
+    <p class="small"><b>Simple, explícito, testeable</b> — cada iteración: provider → tool calls → resultados → siguiente iteración</p>
+</section>
+
+<!-- SLIDE 12: CODE WALKTHROUGH - PROVIDER REAL -->
+<section data-transition="slide">
+    <h2>Code Walkthrough — openaicompat.Provider (PoC 6)</h2>
+    <pre style="font-size: 0.5em;"><code>
+// internal/provider/openaicompat/provider.go
+func (p *Provider) Complete(ctx context.Context, messages []Message, tools []ToolSpec) (Message, error) {
+    // 1. Convertir mensajes domain → wire format
+    req := chatRequest{
+        Model:    p.config.Model,
+        Messages: toWireMessages(messages),
+        Tools:    toWireTools(tools),
+        Stream:   false,
+    }
+
+    // 2. HTTP request con reintentos (backoff + jitter + Retry-After)
+    resp, err := p.doWithRetry(ctx, req)
+    if err != nil { return Message{}, err }
+
+    // 3. Convertir wire response → domain Message
+    return toDomainMessage(resp), nil
+}
+
+// Streaming para SSE (PoC 5)
+func (p *Provider) CompleteStream(ctx, messages, tools, onDelta func(string), onToolCall func(ToolCall)) error {
+    // SSE stream → canales para content delta + tool call incremental
+    // Acumula tool calls por index hasta finish_reason
+}
+</code></pre>
+    <p class="small"><b>Secret type</b> protege API key en logs/JSON/errores — <b>reintentos selectivos</b> solo 429/5xx/red</p>
+</section>
+
+<!-- SLIDE 13: CASOS DE USO COMBINADOS -->
+<section data-transition="slide">
+    <h2>Casos de Uso Reales — Combinando Tools</h2>
+    <div class="small" style="line-height: 1.6;">
+        <table style="width: 100%; font-size: 0.55em;">
+            <thead><tr><th>Caso</th><th>Prompt</th><th>Tools</th></tr></thead>
+            <tbody>
+                <tr>
+                    <td><b>Investigación + Export</b></td>
+                    <td>"Fetch API Colombia → extrae nombre, capital, población → CSV"</td>
+                    <td><span class="tool-badge">fetch</span><span class="tool-badge">csv_file</span></td>
+                </tr>
+                <tr>
+                    <td><b>Análisis Local + Web</b></td>
+                    <td>"Lee go.mod → fetch pkg.go.dev/vulncheck → reporte markdown"</td>
+                    <td><span class="tool-badge">read_file</span><span class="tool-badge">fetch</span><span class="tool-badge">write_file</span></td>
+                </tr>
+                <tr>
+                    <td><b>Pipeline Datos</b></td>
+                    <td>"Fetch users → filtra → CSV → lee CSV → cuenta por dominio"</td>
+                    <td><span class="tool-badge">fetch</span><span class="tool-badge">csv_file</span><span class="tool-badge">csv_file</span></td>
+                </tr>
+                <tr>
+                    <td><b>Multi-formato</b></td>
+                    <td>"Fetch regions → escribe regions.md (tabla) + regions.csv"</td>
+                    <td><span class="tool-badge">fetch</span><span class="tool-badge">write_file</span><span class="tool-badge">csv_file</span></td>
+                </tr>
+                <tr>
+                    <td><b>Validación Cruzada</b></td>
+                    <td>"Fetch datos → CSV → read_file original → compara registros"</td>
+                    <td><span class="tool-badge">fetch</span><span class="tool-badge">csv_file</span><span class="tool-badge">read_file</span></td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+    <p class="green">El modelo decide el orden y la combinación — tú defines el <b>qué</b>, no el <b>cómo</b></p>
+</section>
+
+<!-- SLIDE 14: SERVIDOR PRODUCCIÓN -->
+<section data-transition="slide">
+    <h2>Servidor Producción — <code>agentd</code> (PoC 5 + 6)</h2>
+    <pre style="font-size: 0.5em;"><code># Iniciar con proveedor real
+PROVIDER=openai go run ./cmd/agentd
+# Listening on 127.0.0.1:8080
+
+# Health check
+curl http://localhost:8080/health
+# {"status":"ok"}
+
+# Chat con SSE streaming
+curl -N -X POST http://localhost:8080/v1/chat \
+  -H "Content-Type: application/json" \
+  -H "Accept: text/event-stream" \
+  -d '{"messages":[{"role":"user","content":"Fetch https://api-colombia.com/api/v1/Region y cuéntame"}]}'
+
+# Eventos SSE:
+# event: message    data: {"role":"assistant","content":"..."}
+# event: tool_call  data: {"name":"fetch","arguments":"{...}"}
+# event: tool_result data: {"name":"fetch","result":"..."}
+# event: done       data: {}
+</code></pre>
+    <p class="small">Compatible con <b>Cline</b>, <b>frontend propio</b>, <b>curl</b> — mismo contrato <code>/v1/chat</code></p>
+</section>
+
+<!-- SLIDE 15: TESTING & CALIDAD -->
+<section data-transition="slide">
+    <h2>Testing & Calidad — Validación Continua</h2>
+    <pre style="font-size: 0.55em;"><code class="green"># Tests con race detector (todos pasan)
+$ go test -race ./...
+
+# Stress test — 20x para detectar flakiness
+$ go test -race -count=20 ./internal/...
+
+# Integration tests con proveedor REAL (requiere LLM_API_KEY)
+$ LLM_API_KEY=$OPENROUTER_API_KEY go test -v -run TestFullStack ./internal/integration/
+# ✅ AgentLoop + 3 tools + streaming + retries (83s)
+# ✅ Subagentes paralelos + proveedor real 3x speedup (55s)
+# ✅ HTTP/SSE server + proveedor real (7s)
+# ✅ Concurrent load 10/10 OK (8s)
+
+# Linter & vet
+$ golangci-lint run ./...
+$ go vet ./...
+</code></pre>
+    <p class="small">Tests unitarios <b>no requieren API key</b> (httptest). Integration tests usan proveedor real.</p>
+</section>
+
+<!-- SLIDE 16: EXTENSIBILIDAD -->
+<section data-transition="slide">
+    <h2>Extensibilidad — Cómo Añadir Tu Propia Tool</h2>
+    <pre style="font-size: 0.5em;"><code>
+// 1. Crear internal/tools/mi_tool.go
+type MiToolConfig struct { BaseDir string; MaxSize int64 }
+func DefaultMiToolConfig(base string) MiToolConfig { ... }
+func NewMiTool(config MiToolConfig) ToolDefinition {
+    return ToolDefinition{
+        Name: "mi_tool",
+        Description: "Qué hace",
+        Parameters: map[string]any{"type":"object","properties":{...}},
+        Executor: &miToolExecutor{config: config},
+    }
+}
+
+// 2. Registrar en cmd/openrouter-demo/main.go o cmd/agentd/main.go
+registry.Register(tools.NewMiTool(tools.DefaultMiToolConfig(projectRoot)))
+
+// 3. ¡Listo! El modelo la verá en ToolSpec y la usará automáticamente
+</code></pre>
+    <p class="small">Cero cambios en <code>AgentLoop</code> ni <code>Provider</code> — solo implementar <code>ToolExecutor</code> y registrar</p>
+</section>
+
+<!-- SLIDE 17: RECURSOS Y PRÓXIMOS PASOS -->
+<section data-transition="slide">
+    <h2>Recursos & Próximos Pasos</h2>
+    <div class="small" style="line-height: 1.8;">
+        <h3>Documentación en <code>docs/</code></h3>
+        <ul>
+            <li><code>poc1-agent-loop.md</code> ... <code>poc6-openrouter.md</code> — Tutorial por PoC</li>
+            <li><code>ejemplos-uso-cli.md</code> — 10+ casos de uso con prompts listos</li>
+            <li><code>go-para-typescript-devs.md</code> — Guía Go para TS developers</li>
+            <li><code>ejercicios-poc5-mejora-futura.md</code> — 8 ejercicios de mejora (rate limit, auth, métricas...)</li>
+            <li><code>future-mcp-remote-http.md</code> — MCP remoto HTTP para futura actualización</li>
+        </ul>
+        <h3>Ideas para seguir</h3>
+        <ul>
+            <li>Tool <code>list_directory</code> / <code>glob_search</code> / <code>run_command</code> (sandboxed)</li>
+            <li>Proveedor <b>Ollama</b> para modelos locales</li>
+            <li>Auth + Rate limiting en <code>agentd</code></li>
+            <li>Métricas (Prometheus) + Tracing (OpenTelemetry)</li>
+        </ul>
+    </div>
+</section>
+
+<!-- SLIDE 18: CIERRE -->
+<section data-transition="slide">
+    <h1>Demo Harness — Listo para Usar</h1>
+    <div class="small" style="margin-top: 30px;">
+        <p><b>6 PoCs completadas</b> · <b>4 tools nativas</b> · <b>Proveedor real (OpenRouter)</b></p>
+        <p><b>Arquitectura por interfaces</b> · <b>Tests con race detector</b> · <b>Config por .env</b></p>
+        <p style="margin-top: 20px;">¡Gracias! Preguntas?</p>
+        <div style="margin-top: 20px;">
+            <span class="tool-badge">github.com/tu-org/demo-harness</span>
+        </div>
+    </div>
+</section>
+
+</div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/reveal.js@4.5.0/dist/reveal.js"></script>
+<script>
+    Reveal.initialize({
+        hash: true,
+        slideNumber: true,
+        transition: 'slide',
+        width: 1280,
+        height: 720,
+        margin: 0.1,
+        minScale: 0.5,
+        maxScale: 1.5,
+        plugins: [],
+    });
+</script>
+</body>
+</html>
