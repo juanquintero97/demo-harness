@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -20,14 +21,21 @@ func main() {
 	fmt.Println("=== Demostración con OpenRouter (Free Model Router) ===")
 	fmt.Println()
 
+	// Get project root directory (where go.mod is)
+	projectRoot := findProjectRoot()
+
 	// Create tools first
 	registry := tools.NewToolRegistry()
-	readFileConfig := tools.DefaultReadFileConfig(".")
+	readFileConfig := tools.DefaultReadFileConfig(projectRoot)
 	registry.Register(tools.NewReadFileTool(readFileConfig))
 
 	// Write file tool (only .txt, .md, .markdown)
-	writeFileConfig := tools.DefaultWriteFileConfig(".")
+	writeFileConfig := tools.DefaultWriteFileConfig(projectRoot)
 	registry.Register(tools.NewWriteFileTool(writeFileConfig))
+
+	// CSV file tool (only .csv)
+	csvFileConfig := tools.DefaultCSVFileConfig(projectRoot)
+	registry.Register(tools.NewCSVFileTool(csvFileConfig))
 
 	// Fetch tool for public APIs
 	fetchConfig := tools.DefaultFetchConfig()
@@ -143,4 +151,24 @@ func getEnvOrDefault(key, defaultValue string) string {
 		return v
 	}
 	return defaultValue
+}
+
+// findProjectRoot finds the project root directory by looking for go.mod
+func findProjectRoot() string {
+	dir, err := os.Getwd()
+	if err != nil {
+		return "."
+	}
+
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
+		}
+		dir = parent
+	}
+	return "."
 }

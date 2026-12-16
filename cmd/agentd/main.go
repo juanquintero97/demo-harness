@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -18,6 +19,26 @@ import (
 	"demo-harness/internal/provider/openaicompat"
 	"demo-harness/internal/tools"
 )
+
+// findProjectRoot finds the project root directory by looking for go.mod
+func findProjectRoot() string {
+	dir, err := os.Getwd()
+	if err != nil {
+		return "."
+	}
+
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
+		}
+		dir = parent
+	}
+	return "."
+}
 
 func main() {
 	if err := run(); err != nil {
@@ -35,13 +56,19 @@ func run() error {
 	baseCtx, cancelBase := context.WithCancel(context.Background())
 	defer cancelBase()
 
+	// Get project root directory
+	projectRoot := findProjectRoot()
+
 	// Create tools
 	registry := tools.NewToolRegistry()
-	readFileConfig := tools.DefaultReadFileConfig(".")
+	readFileConfig := tools.DefaultReadFileConfig(projectRoot)
 	registry.Register(tools.NewReadFileTool(readFileConfig))
 
-	writeFileConfig := tools.DefaultWriteFileConfig(".")
+	writeFileConfig := tools.DefaultWriteFileConfig(projectRoot)
 	registry.Register(tools.NewWriteFileTool(writeFileConfig))
+
+	csvFileConfig := tools.DefaultCSVFileConfig(projectRoot)
+	registry.Register(tools.NewCSVFileTool(csvFileConfig))
 
 	fetchConfig := tools.DefaultFetchConfig()
 	registry.Register(tools.NewFetchTool(fetchConfig))
