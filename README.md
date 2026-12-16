@@ -71,14 +71,21 @@ go run ./cmd/mcp-demo
 go run ./cmd/sse-demo  # En otra terminal: curl -N -X POST http://localhost:8080/chat -H 'Content-Type: application/json' -d '{"messages":[{"role":"user","content":"Hola"}]}'
 
 # Demo PoC 6 con OpenRouter (requiere API key)
+# Variables estandarizadas: LLM_* (compartidas con agentd)
 # Opción 1: Variable de entorno
-export OPENROUTER_API_KEY=sk-or-v1-...
+export LLM_API_KEY=sk-or-v1-...
+export LLM_BASE_URL=https://openrouter.ai/api/v1
+export LLM_MODEL=openrouter/free
 go run ./cmd/openrouter-demo
 
 # Opción 2: Archivo .env local (recomendado para desarrollo)
 # Copia .env.example a .env y edita con tu API key
 cp .env.example .env
-# Edita .env con tu API key
+# Edita .env con tu LLM_API_KEY
+go run ./cmd/openrouter-demo
+
+# Compatibilidad hacia atrás (legacy): OPENROUTER_* también funciona
+export OPENROUTER_API_KEY=sk-or-v1-...
 go run ./cmd/openrouter-demo
 ```
 

@@ -92,7 +92,18 @@ curl -N -X POST http://127.0.0.1:8080/v1/chat \
 ### Demo interactiva (`openrouter-demo`)
 
 ```bash
-# Requiere OPENROUTER_API_KEY en .env o exportada
+# Variables estandarizadas LLM_* (compartidas con agentd)
+export LLM_API_KEY=sk-or-v1-...
+export LLM_BASE_URL=https://openrouter.ai/api/v1
+export LLM_MODEL=openrouter/free
+go run ./cmd/openrouter-demo
+
+# O usa .env (recomendado)
+cp .env.example .env
+# Edita .env con LLM_API_KEY
+go run ./cmd/openrouter-demo
+
+# Compatibilidad hacia atrás (legacy): OPENROUTER_* también funciona
 export OPENROUTER_API_KEY=sk-or-v1-...
 go run ./cmd/openrouter-demo
 ```
