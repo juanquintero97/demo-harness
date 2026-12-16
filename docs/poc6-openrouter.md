@@ -85,10 +85,12 @@ El proveedor recibe las definiciones de estas tools registradas en `internal/too
 ### Servidor producción (`agentd`)
 
 ```bash
+# .env se carga AUTOMÁTICAMENTE desde la raíz del proyecto
+
 # Opción 1: Mock provider (sin API key, para testing)
 PROVIDER=scripted go run ./cmd/agentd
 
-# Opción 2: Proveedor real (OpenRouter, LiteLLM, etc.)
+# Opción 2: Proveedor real (OpenRouter, LiteLLM, etc.) - .env carga automático
 cp .env.example .env
 # Edita .env con LLM_BASE_URL, LLM_API_KEY, LLM_MODEL
 PROVIDER=openai go run ./cmd/agentd
@@ -103,15 +105,17 @@ curl -N -X POST http://127.0.0.1:8080/v1/chat \
 ### Demo interactiva (`openrouter-demo`)
 
 ```bash
-# Variables estandarizadas LLM_* (compartidas con agentd)
+# .env se carga AUTOMÁTICAMENTE desde la raíz del proyecto
+
+# Opción 1: Archivo .env (recomendado - carga automática)
+cp .env.example .env
+# Edita .env con tu LLM_API_KEY
+go run ./cmd/openrouter-demo
+
+# Opción 2: Variable de entorno (override .env)
 export LLM_API_KEY=sk-or-v1-...
 export LLM_BASE_URL=https://openrouter.ai/api/v1
 export LLM_MODEL=openrouter/free
-go run ./cmd/openrouter-demo
-
-# O usa .env (recomendado)
-cp .env.example .env
-# Edita .env con LLM_API_KEY
 go run ./cmd/openrouter-demo
 
 # Compatibilidad hacia atrás (legacy): OPENROUTER_* también funciona

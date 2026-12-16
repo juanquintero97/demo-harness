@@ -72,16 +72,17 @@ go run ./cmd/sse-demo  # En otra terminal: curl -N -X POST http://localhost:8080
 
 # Demo PoC 6 con OpenRouter (requiere API key)
 # Variables estandarizadas: LLM_* (compartidas con agentd)
-# Opción 1: Variable de entorno
+# .env se carga AUTOMÁTICAMENTE desde la raíz del proyecto
+
+# Opción 1: Archivo .env (recomendado - carga automática)
+cp .env.example .env
+# Edita .env con tu LLM_API_KEY
+go run ./cmd/openrouter-demo
+
+# Opción 2: Variable de entorno (override .env)
 export LLM_API_KEY=sk-or-v1-...
 export LLM_BASE_URL=https://openrouter.ai/api/v1
 export LLM_MODEL=openrouter/free
-go run ./cmd/openrouter-demo
-
-# Opción 2: Archivo .env local (recomendado para desarrollo)
-# Copia .env.example a .env y edita con tu API key
-cp .env.example .env
-# Edita .env con tu LLM_API_KEY
 go run ./cmd/openrouter-demo
 
 # Compatibilidad hacia atrás (legacy): OPENROUTER_* también funciona
