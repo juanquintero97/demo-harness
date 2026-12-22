@@ -28,17 +28,23 @@ func main() {
 	// Load .env file if present
 	_ = godotenv.Load(filepath.Join(projectRoot, ".env"))
 
+	// Create workspace directory
+	workspaceDir := filepath.Join(projectRoot, "workspace")
+	if err := os.MkdirAll(workspaceDir, 0755); err != nil {
+		log.Fatalf("Failed to create workspace directory: %v", err)
+	}
+
 	// Create tools first
 	registry := tools.NewToolRegistry()
-	readFileConfig := tools.DefaultReadFileConfig(projectRoot)
+	readFileConfig := tools.DefaultReadFileConfig(workspaceDir)
 	registry.Register(tools.NewReadFileTool(readFileConfig))
 
 	// Write file tool (only .txt, .md, .markdown)
-	writeFileConfig := tools.DefaultWriteFileConfig(projectRoot)
+	writeFileConfig := tools.DefaultWriteFileConfig(workspaceDir)
 	registry.Register(tools.NewWriteFileTool(writeFileConfig))
 
 	// CSV file tool (only .csv)
-	csvFileConfig := tools.DefaultCSVFileConfig(projectRoot)
+	csvFileConfig := tools.DefaultCSVFileConfig(workspaceDir)
 	registry.Register(tools.NewCSVFileTool(csvFileConfig))
 
 	// Fetch tool for public APIs (restricted to known domains for security)

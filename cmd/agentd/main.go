@@ -53,6 +53,12 @@ func run() error {
 	projectRoot := findProjectRoot()
 	_ = godotenv.Load(filepath.Join(projectRoot, ".env"))
 
+	// Create workspace directory
+	workspaceDir := filepath.Join(projectRoot, "workspace")
+	if err := os.MkdirAll(workspaceDir, 0755); err != nil {
+		return fmt.Errorf("failed to create workspace directory: %w", err)
+	}
+
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 
 	sigCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -63,13 +69,13 @@ func run() error {
 
 	// Create tools
 	registry := tools.NewToolRegistry()
-	readFileConfig := tools.DefaultReadFileConfig(projectRoot)
+	readFileConfig := tools.DefaultReadFileConfig(workspaceDir)
 	registry.Register(tools.NewReadFileTool(readFileConfig))
 
-	writeFileConfig := tools.DefaultWriteFileConfig(projectRoot)
+	writeFileConfig := tools.DefaultWriteFileConfig(workspaceDir)
 	registry.Register(tools.NewWriteFileTool(writeFileConfig))
 
-	csvFileConfig := tools.DefaultCSVFileConfig(projectRoot)
+	csvFileConfig := tools.DefaultCSVFileConfig(workspaceDir)
 	registry.Register(tools.NewCSVFileTool(csvFileConfig))
 
 	fetchConfig := tools.DefaultFetchConfig()

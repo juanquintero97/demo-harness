@@ -51,19 +51,36 @@ func (r *ToolRegistry) List() []ToolDefinition {
 	return result
 }
 
+// DefaultDenyPatterns returns the default deny patterns for sensitive files.
+func DefaultDenyPatterns() []string {
+	return []string{
+		".env",
+		".env.*",
+		"*.key",
+		"*.pem",
+		"id_rsa*",
+		"*.secret",
+		"*.token",
+		"credentials*",
+		"secrets*",
+	}
+}
+
 // ReadFileConfig configures the read_file tool.
 type ReadFileConfig struct {
-	BaseDir      string // Directory to confine reads to
-	MaxFileSize  int64  // Maximum bytes to read (0 = no limit)
-	AllowSymlinks bool  // Whether to follow symlinks
+	BaseDir      string   // Directory to confine reads to
+	MaxFileSize  int64    // Maximum bytes to read (0 = no limit)
+	AllowSymlinks bool    // Whether to follow symlinks
+	DenyPatterns []string // Glob patterns for files to deny access to
 }
 
 // DefaultReadFileConfig returns a safe default configuration.
 func DefaultReadFileConfig(baseDir string) ReadFileConfig {
 	return ReadFileConfig{
-		BaseDir:      baseDir,
-		MaxFileSize:  10 * 1024 * 1024, // 10 MB default
+		BaseDir:       baseDir,
+		MaxFileSize:   10 * 1024 * 1024, // 10 MB default
 		AllowSymlinks: false,
+		DenyPatterns:  DefaultDenyPatterns(),
 	}
 }
 
@@ -180,6 +197,11 @@ func (e *readFileExecutor) resolvePath(requestedPath string) (string, error) {
 		return "", errors.New("path traversal not allowed")
 	}
 
+	// Check deny patterns on the cleaned path (before joining with base)
+	if e.config.DenyPatterns != nil && matchesDenyPatterns(cleaned, e.config.DenyPatterns) {
+		return "", errors.New("access denied: file matches deny pattern")
+	}
+
 	// Get absolute base directory
 	absBase, err := filepath.Abs(e.config.BaseDir)
 	if err != nil {
@@ -201,6 +223,11 @@ func (e *readFileExecutor) resolvePath(requestedPath string) (string, error) {
 
 	if strings.HasPrefix(rel, "..") {
 		return "", errors.New("path traversal not allowed")
+	}
+
+	// Check deny patterns on the final resolved path as well
+	if e.config.DenyPatterns != nil && matchesDenyPatterns(absTarget, e.config.DenyPatterns) {
+		return "", errors.New("access denied: file matches deny pattern")
 	}
 
 	// If symlinks not allowed, verify the resolved path is still within base

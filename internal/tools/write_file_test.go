@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"demo-harness/internal/agent"
@@ -406,5 +407,128 @@ func TestWriteFile_SymlinkOutsideDenied(t *testing.T) {
 	}
 	if result.Error == "" {
 		t.Errorf("Expected symlink outside to be denied, got: %s", result.Content)
+	}
+}
+
+func TestWriteFile_DenyPatterns(t *testing.T) {
+	baseDir, cleanup := setupWriteTestDir(t)
+	defer cleanup()
+
+	config := DefaultWriteFileConfig(baseDir)
+	tool := NewWriteFileTool(config)
+
+	ctx := context.Background()
+
+	sensitivePaths := []string{
+		".env",
+		".env.production",
+		"config.key",
+		"cert.pem",
+		"id_rsa",
+		"id_rsa.pub",
+		"app.secret",
+		"api.token",
+		"credentials.json",
+		"secrets.yml",
+		"subdir/.env",
+		"subdir/private.key",
+	}
+
+	for _, sensitivePath := range sensitivePaths {
+		t.Run(sensitivePath, func(t *testing.T) {
+			call := agent.ToolCall{
+				ID:   "call_1",
+				Name: "write_file",
+				Arguments: []byte(`{"path": "` + sensitivePath + `", "content": "test"}`),
+			}
+
+			result, _ := tool.Executor.Execute(ctx, call)
+
+			if result.Error == "" {
+				t.Errorf("Expected error for denied file '%s', got none", sensitivePath)
+			}
+			if !strings.Contains(result.Error, "deny pattern") {
+				t.Errorf("Expected 'deny pattern' error for '%s', got: %s", sensitivePath, result.Error)
+			}
+		})
+	}
+}
+
+func TestWriteFile_DenyPatterns_CustomPatterns(t *testing.T) {
+	baseDir, cleanup := setupWriteTestDir(t)
+	defer cleanup()
+
+	config := DefaultWriteFileConfig(baseDir)
+	// Override with custom deny patterns
+	config.DenyPatterns = []string{"*.secret"}
+	tool := NewWriteFileTool(config)
+
+	ctx := context.Background()
+
+	// Should be denied
+	call := agent.ToolCall{
+		ID:   "call_1",
+		Name: "write_file",
+		Arguments: []byte(`{"path": "custom.secret", "content": "test"}`),
+	}
+	result, _ := tool.Executor.Execute(ctx, call)
+	if result.Error == "" {
+		t.Errorf("Expected error for custom deny pattern, got none")
+	}
+
+	// Should be allowed
+	call = agent.ToolCall{
+		ID:   "call_2",
+		Name: "write_file",
+		Arguments: []byte(`{"path": "normal.txt", "content": "test"}`),
+	}
+	result, _ = tool.Executor.Execute(ctx, call)
+	if result.Error != "" {
+		t.Errorf("Expected no error for allowed file, got: %s", result.Error)
+	}
+}
+
+func TestWriteFile_DenyPatterns_Disabled(t *testing.T) {
+	baseDir, cleanup := setupWriteTestDir(t)
+	defer cleanup()
+
+	config := DefaultWriteFileConfig(baseDir)
+	// Disable deny patterns
+	config.DenyPatterns = nil
+	tool := NewWriteFileTool(config)
+
+	ctx := context.Background()
+
+	call := agent.ToolCall{
+		ID:   "call_1",
+		Name: "write_file",
+		Arguments: []byte(`{"path": "config.secret.txt", "content": "SECRET=123"}`),
+	}
+	result, _ := tool.Executor.Execute(ctx, call)
+
+	if result.Error != "" {
+		t.Errorf("Expected no error with deny patterns disabled, got: %s", result.Error)
+	}
+}
+
+func TestWriteFile_DenyPatterns_EmptyConfig(t *testing.T) {
+	baseDir, cleanup := setupWriteTestDir(t)
+	defer cleanup()
+
+	config := DefaultWriteFileConfig(baseDir)
+	config.DenyPatterns = []string{} // Empty slice
+	tool := NewWriteFileTool(config)
+
+	ctx := context.Background()
+
+	call := agent.ToolCall{
+		ID:   "call_1",
+		Name: "write_file",
+		Arguments: []byte(`{"path": "config.secret.txt", "content": "SECRET=123"}`),
+	}
+	result, _ := tool.Executor.Execute(ctx, call)
+
+	if result.Error != "" {
+		t.Errorf("Expected no error with empty deny patterns, got: %s", result.Error)
 	}
 }

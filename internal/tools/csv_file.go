@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/csv"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -16,11 +17,12 @@ import (
 
 // CSVFileConfig configures the csv_file tool.
 type CSVFileConfig struct {
-	BaseDir      string // Directory to confine reads/writes to
-	MaxFileSize  int64  // Maximum bytes to read/write (0 = no limit)
-	MaxRows      int    // Maximum rows to read (0 = no limit)
-	AllowOverwrite bool  // Whether to allow overwriting existing files
-	AllowSymlinks bool  // Whether to follow symlinks
+	BaseDir        string   // Directory to confine reads/writes to
+	MaxFileSize    int64    // Maximum bytes to read/write (0 = no limit)
+	MaxRows        int      // Maximum rows to read (0 = no limit)
+	AllowOverwrite bool     // Whether to allow overwriting existing files
+	AllowSymlinks  bool     // Whether to follow symlinks
+	DenyPatterns   []string // Glob patterns for files to deny access to
 }
 
 // DefaultCSVFileConfig returns a safe default configuration.
@@ -31,6 +33,7 @@ func DefaultCSVFileConfig(baseDir string) CSVFileConfig {
 		MaxRows:        10000,            // 10k rows default
 		AllowOverwrite: true,
 		AllowSymlinks:  false,
+		DenyPatterns:   DefaultDenyPatterns(),
 	}
 }
 
@@ -428,6 +431,34 @@ func (e *csvFileExecutor) executeWrite(callID string, safePath string, content s
 }
 
 func (e *csvFileExecutor) resolvePath(requestedPath string) (string, error) {
+	// Clean the requested path
+	cleaned := filepath.Clean(requestedPath)
+
+	// Reject absolute paths
+	if filepath.IsAbs(cleaned) {
+		return "", errors.New("absolute paths are not allowed")
+	}
+
+	// Reject paths that try to escape with ..
+	if strings.HasPrefix(cleaned, "..") || strings.Contains(cleaned, string(filepath.Separator)+"..") {
+		return "", errors.New("path traversal not allowed")
+	}
+
+	// Check deny patterns on the cleaned path (before joining with base)
+	if e.config.DenyPatterns != nil && matchesDenyPatterns(cleaned, e.config.DenyPatterns) {
+		return "", errors.New("access denied: file matches deny pattern")
+	}
+
 	// Use the safe resolver with .csv extension validation
-	return resolveWithinBase(e.config.BaseDir, requestedPath, map[string]bool{".csv": true})
+	safePath, err := resolveWithinBase(e.config.BaseDir, requestedPath, map[string]bool{".csv": true})
+	if err != nil {
+		return "", err
+	}
+
+	// Check deny patterns on the final resolved path as well
+	if e.config.DenyPatterns != nil && matchesDenyPatterns(safePath, e.config.DenyPatterns) {
+		return "", errors.New("access denied: file matches deny pattern")
+	}
+
+	return safePath, nil
 }

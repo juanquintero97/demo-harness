@@ -9,6 +9,34 @@ import (
 	"strings"
 )
 
+// matchesDenyPatterns checks if a path matches any of the deny patterns.
+// Patterns are glob patterns matched against the full path or just the basename.
+// Returns true if the path matches any deny pattern (meaning access should be denied).
+func matchesDenyPatterns(path string, patterns []string) bool {
+	if len(patterns) == 0 {
+		return false
+	}
+
+	// Get the basename for pattern matching against just the filename
+	base := filepath.Base(path)
+
+	for _, pattern := range patterns {
+		// Match against full path
+		if matched, _ := filepath.Match(pattern, path); matched {
+			return true
+		}
+		// Match against basename
+		if matched, _ := filepath.Match(pattern, base); matched {
+			return true
+		}
+		// Match against path with separator prefix (for directory patterns like "secrets/*")
+		if matched, _ := filepath.Match(pattern, strings.TrimPrefix(path, string(filepath.Separator))); matched {
+			return true
+		}
+	}
+	return false
+}
+
 // validateBaseDir verifies that the base directory exists and is a directory.
 func validateBaseDir(baseDir string) error {
 	info, err := os.Stat(baseDir)

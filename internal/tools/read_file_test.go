@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"demo-harness/internal/agent"
@@ -354,5 +355,160 @@ func TestReadFile_ContextCancellation(t *testing.T) {
 
 	if result.Error == "" {
 		t.Fatal("Expected error for cancelled context, got none")
+	}
+}
+
+func TestReadFile_DenyPatterns(t *testing.T) {
+	baseDir, cleanup := setupTestDir(t)
+	defer cleanup()
+
+	// Create sensitive files that should be denied
+	sensitiveFiles := map[string]string{
+		".env":                 "SECRET_KEY=abc123",
+		".env.production":      "DB_PASSWORD=secret",
+		"config.key":           "PRIVATE_KEY_DATA",
+		"cert.pem":             "CERTIFICATE_DATA",
+		"id_rsa":               "SSH_PRIVATE_KEY",
+		"id_rsa.pub":           "SSH_PUBLIC_KEY",
+		"app.secret":           "APPLICATION_SECRET",
+		"api.token":            "API_TOKEN_VALUE",
+		"credentials.json":     "CREDENTIALS_DATA",
+		"secrets.yml":          "SECRETS_DATA",
+		"subdir/.env":          "NESTED_ENV",
+		"subdir/private.key":   "NESTED_KEY",
+	}
+
+	for path, content := range sensitiveFiles {
+		fullPath := filepath.Join(baseDir, path)
+		_ = os.MkdirAll(filepath.Dir(fullPath), 0755)
+		_ = os.WriteFile(fullPath, []byte(content), 0644)
+	}
+
+	config := DefaultReadFileConfig(baseDir)
+	tool := NewReadFileTool(config)
+
+	ctx := context.Background()
+
+	for _, sensitivePath := range []string{
+		".env",
+		".env.production",
+		"config.key",
+		"cert.pem",
+		"id_rsa",
+		"id_rsa.pub",
+		"app.secret",
+		"api.token",
+		"credentials.json",
+		"secrets.yml",
+		"subdir/.env",
+		"subdir/private.key",
+	} {
+		t.Run(sensitivePath, func(t *testing.T) {
+			call := agent.ToolCall{
+				ID:   "call_1",
+				Name: "read_file",
+				Arguments: []byte(`{"path": "` + sensitivePath + `"}`),
+			}
+
+			result, _ := tool.Executor.Execute(ctx, call)
+
+			if result.Error == "" {
+				t.Errorf("Expected error for denied file '%s', got content: %s", sensitivePath, result.Content)
+			}
+			if !strings.Contains(result.Error, "deny pattern") {
+				t.Errorf("Expected 'deny pattern' error for '%s', got: %s", sensitivePath, result.Error)
+			}
+		})
+	}
+}
+
+func TestReadFile_DenyPatterns_CustomPatterns(t *testing.T) {
+	baseDir, cleanup := setupTestDir(t)
+	defer cleanup()
+
+	// Create test files
+	_ = os.WriteFile(filepath.Join(baseDir, "custom.secret"), []byte("SECRET"), 0644)
+	_ = os.WriteFile(filepath.Join(baseDir, "normal.txt"), []byte("NORMAL"), 0644)
+
+	config := DefaultReadFileConfig(baseDir)
+	// Override with custom deny patterns
+	config.DenyPatterns = []string{"*.secret"}
+	tool := NewReadFileTool(config)
+
+	ctx := context.Background()
+
+	// Should be denied
+	call := agent.ToolCall{
+		ID:   "call_1",
+		Name: "read_file",
+		Arguments: []byte(`{"path": "custom.secret"}`),
+	}
+	result, _ := tool.Executor.Execute(ctx, call)
+	if result.Error == "" {
+		t.Errorf("Expected error for custom deny pattern, got: %s", result.Content)
+	}
+
+	// Should be allowed
+	call = agent.ToolCall{
+		ID:   "call_2",
+		Name: "read_file",
+		Arguments: []byte(`{"path": "normal.txt"}`),
+	}
+	result, _ = tool.Executor.Execute(ctx, call)
+	if result.Error != "" {
+		t.Errorf("Expected no error for allowed file, got: %s", result.Error)
+	}
+}
+
+func TestReadFile_DenyPatterns_Disabled(t *testing.T) {
+	baseDir, cleanup := setupTestDir(t)
+	defer cleanup()
+
+	// Create sensitive file
+	_ = os.WriteFile(filepath.Join(baseDir, ".env"), []byte("SECRET=123"), 0644)
+
+	config := DefaultReadFileConfig(baseDir)
+	// Disable deny patterns
+	config.DenyPatterns = nil
+	tool := NewReadFileTool(config)
+
+	ctx := context.Background()
+
+	call := agent.ToolCall{
+		ID:   "call_1",
+		Name: "read_file",
+		Arguments: []byte(`{"path": ".env"}`),
+	}
+	result, _ := tool.Executor.Execute(ctx, call)
+
+	if result.Error != "" {
+		t.Errorf("Expected no error with deny patterns disabled, got: %s", result.Error)
+	}
+	if result.Content != "SECRET=123" {
+		t.Errorf("Expected content 'SECRET=123', got: %s", result.Content)
+	}
+}
+
+func TestReadFile_DenyPatterns_EmptyConfig(t *testing.T) {
+	baseDir, cleanup := setupTestDir(t)
+	defer cleanup()
+
+	_ = os.WriteFile(filepath.Join(baseDir, ".env"), []byte("SECRET=123"), 0644)
+
+	config := DefaultReadFileConfig(baseDir)
+	config.DenyPatterns = []string{} // Empty slice
+	tool := NewReadFileTool(config)
+
+	ctx := context.Background()
+
+	call := agent.ToolCall{
+		ID:   "call_1",
+		Name: "read_file",
+		Arguments: []byte(`{"path": ".env"}`),
+	}
+	result, _ := tool.Executor.Execute(ctx, call)
+
+	if result.Error != "" {
+		t.Errorf("Expected no error with empty deny patterns, got: %s", result.Error)
 	}
 }

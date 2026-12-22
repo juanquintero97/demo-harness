@@ -518,3 +518,118 @@ func TestCSVFile_SymlinkOutsideDenied(t *testing.T) {
 		t.Errorf("Expected symlink outside to be denied for csv_file, got: %s", result.Content)
 	}
 }
+
+func TestCSVFile_DenyPatterns(t *testing.T) {
+	baseDir := t.TempDir()
+	config := DefaultCSVFileConfig(baseDir)
+	tool := NewCSVFileTool(config)
+
+	ctx := context.Background()
+
+	// Test files that match deny patterns (without extra .csv extension since tool enforces .csv)
+	// The deny patterns match against the full basename
+	sensitivePaths := []string{
+		".env",              // matches .env
+		".env.production",   // matches .env.*
+		"config.key",        // matches *.key
+		"cert.pem",          // matches *.pem
+		"id_rsa",            // matches id_rsa*
+		"id_rsa.pub",        // matches id_rsa*
+		"app.secret",        // matches *.secret
+		"api.token",         // matches *.token
+		"credentials",       // matches credentials*
+		"secrets",           // matches secrets*
+		"subdir/.env",       // matches .env in subdir
+		"subdir/private.key", // matches *.key in subdir
+	}
+
+	for _, sensitivePath := range sensitivePaths {
+		t.Run(sensitivePath, func(t *testing.T) {
+			call := agent.ToolCall{
+				ID:        "w1",
+				Name:      "csv_file",
+				Arguments: json.RawMessage(`{"operation":"write","path":"` + sensitivePath + `","content":"[{\"a\":1}]","has_header":true}`),
+			}
+
+			result, _ := tool.Executor.Execute(ctx, call)
+
+			if result.Error == "" {
+				t.Errorf("Expected error for denied file '%s', got none", sensitivePath)
+			}
+			if !strings.Contains(result.Error, "deny pattern") {
+				t.Errorf("Expected 'deny pattern' error for '%s', got: %s", sensitivePath, result.Error)
+			}
+		})
+	}
+}
+
+func TestCSVFile_DenyPatterns_CustomPatterns(t *testing.T) {
+	baseDir := t.TempDir()
+	config := DefaultCSVFileConfig(baseDir)
+	config.DenyPatterns = []string{"*.secret.csv"}
+	tool := NewCSVFileTool(config)
+
+	ctx := context.Background()
+
+	// Should be denied
+	call := agent.ToolCall{
+		ID:        "w1",
+		Name:      "csv_file",
+		Arguments: json.RawMessage(`{"operation":"write","path":"custom.secret.csv","content":"[{\"a\":1}]","has_header":true}`),
+	}
+	result, _ := tool.Executor.Execute(ctx, call)
+	if result.Error == "" {
+		t.Errorf("Expected error for custom deny pattern, got none")
+	}
+
+	// Should be allowed
+	call = agent.ToolCall{
+		ID:        "w2",
+		Name:      "csv_file",
+		Arguments: json.RawMessage(`{"operation":"write","path":"normal.csv","content":"[{\"a\":1}]","has_header":true}`),
+	}
+	result, _ = tool.Executor.Execute(ctx, call)
+	if result.Error != "" {
+		t.Errorf("Expected no error for allowed file, got: %s", result.Error)
+	}
+}
+
+func TestCSVFile_DenyPatterns_Disabled(t *testing.T) {
+	baseDir := t.TempDir()
+	config := DefaultCSVFileConfig(baseDir)
+	config.DenyPatterns = nil
+	tool := NewCSVFileTool(config)
+
+	ctx := context.Background()
+
+	call := agent.ToolCall{
+		ID:        "w1",
+		Name:      "csv_file",
+		Arguments: json.RawMessage(`{"operation":"write","path":"config.secret.csv","content":"[{\"a\":1}]","has_header":true}`),
+	}
+	result, _ := tool.Executor.Execute(ctx, call)
+
+	if result.Error != "" {
+		t.Errorf("Expected no error with deny patterns disabled, got: %s", result.Error)
+	}
+}
+
+func TestCSVFile_DenyPatterns_EmptyConfig(t *testing.T) {
+	baseDir := t.TempDir()
+	config := DefaultCSVFileConfig(baseDir)
+	config.DenyPatterns = []string{}
+	tool := NewCSVFileTool(config)
+
+	ctx := context.Background()
+
+	call := agent.ToolCall{
+		ID:        "w1",
+		Name:      "csv_file",
+		Arguments: json.RawMessage(`{"operation":"write","path":"config.secret.csv","content":"[{\"a\":1}]","has_header":true}`),
+	}
+	result, _ := tool.Executor.Execute(ctx, call)
+
+	if result.Error != "" {
+		t.Errorf("Expected no error with empty deny patterns, got: %s", result.Error)
+	}
+}

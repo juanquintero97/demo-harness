@@ -14,17 +14,19 @@ import (
 
 // WriteFileConfig configures the write_file tool.
 type WriteFileConfig struct {
-	BaseDir      string // Directory to confine writes to
-	MaxFileSize  int64  // Maximum bytes to write (0 = no limit)
-	AllowOverwrite bool  // Whether to allow overwriting existing files
+	BaseDir       string   // Directory to confine writes to
+	MaxFileSize   int64    // Maximum bytes to write (0 = no limit)
+	AllowOverwrite bool    // Whether to allow overwriting existing files
+	DenyPatterns  []string // Glob patterns for files to deny access to
 }
 
 // DefaultWriteFileConfig returns a safe default configuration.
 func DefaultWriteFileConfig(baseDir string) WriteFileConfig {
 	return WriteFileConfig{
-		BaseDir:       baseDir,
-		MaxFileSize:   10 * 1024 * 1024, // 10 MB default
+		BaseDir:        baseDir,
+		MaxFileSize:    10 * 1024 * 1024, // 10 MB default
 		AllowOverwrite: true,
+		DenyPatterns:   DefaultDenyPatterns(),
 	}
 }
 
@@ -163,6 +165,21 @@ func (e *writeFileExecutor) resolvePath(requestedPath string) (string, error) {
 		return "", errors.New("path traversal not allowed")
 	}
 
+	// Check deny patterns on the cleaned path (before joining with base)
+	if e.config.DenyPatterns != nil && matchesDenyPatterns(cleaned, e.config.DenyPatterns) {
+		return "", errors.New("access denied: file matches deny pattern")
+	}
+
 	// Use the safe resolver with extension validation
-	return resolveWithinBase(e.config.BaseDir, requestedPath, map[string]bool{".txt": true, ".md": true, ".markdown": true})
+	safePath, err := resolveWithinBase(e.config.BaseDir, requestedPath, map[string]bool{".txt": true, ".md": true, ".markdown": true})
+	if err != nil {
+		return "", err
+	}
+
+	// Check deny patterns on the final resolved path as well
+	if e.config.DenyPatterns != nil && matchesDenyPatterns(safePath, e.config.DenyPatterns) {
+		return "", errors.New("access denied: file matches deny pattern")
+	}
+
+	return safePath, nil
 }
