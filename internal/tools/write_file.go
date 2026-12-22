@@ -128,11 +128,18 @@ func (e *writeFileExecutor) Execute(ctx context.Context, call agent.ToolCall) (a
 		}, nil
 	}
 
-	// Write file
-	if err := os.WriteFile(safePath, contentBytes, 0644); err != nil {
+	// Write file atomically: create temp file in same dir, then rename
+	tmpFile := safePath + ".tmp"
+	if err := os.WriteFile(tmpFile, contentBytes, 0644); err != nil {
 		return agent.ToolResult{
 			ToolCallID: call.ID,
 			Error:      fmt.Sprintf("failed to write file: %v", err),
+		}, nil
+	}
+	if err := os.Rename(tmpFile, safePath); err != nil {
+		return agent.ToolResult{
+			ToolCallID: call.ID,
+			Error:      fmt.Sprintf("failed to rename file: %v", err),
 		}, nil
 	}
 
@@ -156,35 +163,6 @@ func (e *writeFileExecutor) resolvePath(requestedPath string) (string, error) {
 		return "", errors.New("path traversal not allowed")
 	}
 
-	// Get absolute base directory
-	absBase, err := filepath.Abs(e.config.BaseDir)
-	if err != nil {
-		return "", fmt.Errorf("invalid base directory: %w", err)
-	}
-
-	// Join and get absolute path of target
-	targetPath := filepath.Join(absBase, cleaned)
-	absTarget, err := filepath.Abs(targetPath)
-	if err != nil {
-		return "", fmt.Errorf("invalid target path: %w", err)
-	}
-
-	// Verify target is within base directory
-	rel, err := filepath.Rel(absBase, absTarget)
-	if err != nil {
-		return "", fmt.Errorf("path resolution failed: %w", err)
-	}
-
-	if strings.HasPrefix(rel, "..") {
-		return "", errors.New("path traversal not allowed")
-	}
-
-	// Verify extension is allowed (only .txt, .md, .markdown)
-	ext := strings.ToLower(filepath.Ext(cleaned))
-	allowedExts := map[string]bool{".txt": true, ".md": true, ".markdown": true}
-	if ext != "" && !allowedExts[ext] {
-		return "", fmt.Errorf("file extension not allowed: %s (allowed: .txt, .md, .markdown)", ext)
-	}
-
-	return absTarget, nil
+	// Use the safe resolver with extension validation
+	return resolveWithinBase(e.config.BaseDir, requestedPath, map[string]bool{".txt": true, ".md": true, ".markdown": true})
 }

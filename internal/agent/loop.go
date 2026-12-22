@@ -70,11 +70,7 @@ func AgentLoop(ctx context.Context, config AgentLoopConfig, initialMessages []Me
 					ToolCallID: call.ID,
 					Error:      fmt.Sprintf("tool not found: %s", call.Name),
 				}
-				messages = append(messages, Message{
-					Role:       RoleTool,
-					Content:    result.Error,
-					ToolCallID: call.ID,
-				})
+				messages = append(messages, ToolMessage(call, result))
 				continue
 			}
 
@@ -87,11 +83,7 @@ func AgentLoop(ctx context.Context, config AgentLoopConfig, initialMessages []Me
 				}
 			}
 
-			messages = append(messages, Message{
-				Role:       RoleTool,
-				Content:    result.Content,
-				ToolCallID: call.ID,
-			})
+			messages = append(messages, ToolMessage(call, result))
 		}
 	}
 

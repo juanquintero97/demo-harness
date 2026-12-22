@@ -490,3 +490,31 @@ func TestCSVFile_TimeoutContext(t *testing.T) {
 		t.Error("expected error for timeout context")
 	}
 }
+func TestCSVFile_SymlinkOutsideDenied(t *testing.T) {
+	baseDir := t.TempDir()
+	outsideDir := t.TempDir()
+
+	// Create a symlink inside baseDir pointing outside
+	linkPath := filepath.Join(baseDir, "link_to_outside")
+	if err := os.Symlink(outsideDir, linkPath); err != nil {
+		t.Fatal(err)
+	}
+
+	config := DefaultCSVFileConfig(baseDir)
+	tool := NewCSVFileTool(config)
+
+	ctx := context.Background()
+	call := agent.ToolCall{
+		ID:        "w1",
+		Name:      "csv_file",
+		Arguments: json.RawMessage(`{"operation":"write","path":"link_to_outside/x.csv","content":"[{\"a\":1}]","has_header":true}`),
+	}
+
+	result, err := tool.Executor.Execute(ctx, call)
+	if err != nil {
+		t.Fatalf("execute error: %v", err)
+	}
+	if result.Error == "" {
+		t.Errorf("Expected symlink outside to be denied for csv_file, got: %s", result.Content)
+	}
+}

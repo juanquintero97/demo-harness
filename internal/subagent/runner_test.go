@@ -4,6 +4,7 @@ package subagent
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -407,5 +408,35 @@ func TestRunner_RaceDetector(t *testing.T) {
 		if len(results) != 20 {
 			t.Fatalf("Iteration %d: expected 20 results, got %d", i, len(results))
 		}
+	}
+}
+func TestRunner_RealErrorNotContextCancellation(t *testing.T) {
+	// Test that the actual error from a failed subagent is returned, not context.Canceled
+	runner := NewRunner(2)
+
+	tasks := []SubAgentConfig{
+		{
+			Name: "failing",
+			Fn: func(ctx context.Context, input any) (any, error) {
+				return nil, errors.New("intentional failure")
+			},
+			Input: nil,
+		},
+		{
+			Name: "slow",
+			Fn: func(ctx context.Context, input any) (any, error) {
+				<-ctx.Done()
+				return nil, ctx.Err()
+			},
+			Input: nil,
+		},
+	}
+
+	_, err := runner.Run(context.Background(), tasks)
+	if err == nil {
+		t.Fatal("Expected error")
+	}
+	if !strings.Contains(err.Error(), "intentional failure") {
+		t.Errorf("Expected error to contain 'intentional failure', got: %s", err.Error())
 	}
 }

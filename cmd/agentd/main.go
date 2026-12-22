@@ -73,6 +73,9 @@ func run() error {
 	registry.Register(tools.NewCSVFileTool(csvFileConfig))
 
 	fetchConfig := tools.DefaultFetchConfig()
+	// Restrict fetch to known public API domains for security (SSRF protection)
+	fetchConfig.AllowedDomains = []string{"api-colombia.com", "httpbin.org", "jsonplaceholder.typicode.com", "openrouter.ai"}
+	fetchConfig.BlockedDomains = []string{"localhost", "127.0.0.1", "0.0.0.0", "169.254.169.254"}
 	registry.Register(tools.NewFetchTool(fetchConfig))
 
 	// Convert to agent.ToolExecutor map

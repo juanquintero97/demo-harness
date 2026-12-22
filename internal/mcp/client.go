@@ -27,6 +27,11 @@ type Client struct {
 	initialized bool
 	serverInfo  *ServerInfo
 	capabilities ServerCapabilities
+
+	// closed indicates whether the client has been closed
+	closed chan struct{}
+	// done drains stderr so it never blocks
+	done chan struct{}
 }
 
 // ServerInfo holds information about the MCP server.
@@ -110,6 +115,8 @@ func NewClient(command string, args ...string) *Client {
 	return &Client{
 		cmd:     cmd,
 		pending: make(map[int64]chan *JSONRPCResponse),
+		closed:  make(chan struct{}),
+		done:    make(chan struct{}),
 	}
 }
 
@@ -126,12 +133,19 @@ func (c *Client) Start(ctx context.Context) error {
 		return fmt.Errorf("stdout pipe: %w", err)
 	}
 	c.stdout = bufio.NewScanner(stdout)
+	c.stdout.Buffer(make([]byte, 0, 64*1024), 4*1024*1024) // Allow large lines (up to 4MB)
 
 	stderr, err := c.cmd.StderrPipe()
 	if err != nil {
 		return fmt.Errorf("stderr pipe: %w", err)
 	}
 	c.stderr = stderr
+
+	// Drain stderr in the background so it never blocks
+	go func() {
+		_, _ = io.Copy(io.Discard, c.stderr)
+		close(c.done)
+	}()
 
 	if err := c.cmd.Start(); err != nil {
 		return fmt.Errorf("start command: %w", err)
@@ -157,7 +171,7 @@ func (c *Client) Start(ctx context.Context) error {
 
 	resp, err := c.sendRequest(ctx, initReq)
 	if err != nil {
-		c.Close()
+		_ = c.Close()
 		return fmt.Errorf("initialize: %w", err)
 	}
 
@@ -167,7 +181,7 @@ func (c *Client) Start(ctx context.Context) error {
 		Capabilities    ServerCapabilities `json:"capabilities"`
 	}
 	if err := json.Unmarshal(resp.Result, &initResult); err != nil {
-		c.Close()
+		_ = c.Close()
 		return fmt.Errorf("parse initialize result: %w", err)
 	}
 
@@ -181,7 +195,7 @@ func (c *Client) Start(ctx context.Context) error {
 		Method:  "notifications/initialized",
 	}
 	if err := c.sendNotification(ctx, notifyReq); err != nil {
-		c.Close()
+		_ = c.Close()
 		return fmt.Errorf("initialized notification: %w", err)
 	}
 
@@ -248,14 +262,15 @@ func (c *Client) CallTool(ctx context.Context, name string, arguments map[string
 func (c *Client) Close() error {
 	c.mu.Lock()
 	// Close all pending channels
-	for _, ch := range c.pending {
+	for id, ch := range c.pending {
 		close(ch)
+		delete(c.pending, id)
 	}
 	c.pending = nil
 	c.mu.Unlock()
 
 	if c.stdin != nil {
-		c.stdin.Close()
+		_ = c.stdin.Close()
 	}
 
 	if c.cmd.Process != nil {
@@ -269,8 +284,13 @@ func (c *Client) Close() error {
 		case err := <-done:
 			return err
 		case <-time.After(2 * time.Second):
-			c.cmd.Process.Kill()
-			<-done
+			_ = c.cmd.Process.Kill()
+			var waitErr error
+			select {
+			case waitErr = <-done:
+			default:
+			}
+			_ = waitErr
 			return errors.New("server process killed after timeout")
 		}
 	}

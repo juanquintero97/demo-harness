@@ -292,7 +292,7 @@ func TestCompleteStreamParsesContent(t *testing.T) {
 			"[DONE]",
 		}
 		for _, chunk := range chunks {
-			fmt.Fprintf(w, "data: %s\n\n", chunk)
+			_, _ = fmt.Fprintf(w, "data: %s\n\n", chunk)
 			w.(http.Flusher).Flush()
 			time.Sleep(10 * time.Millisecond)
 		}
@@ -341,7 +341,7 @@ func TestCompleteStreamParsesToolCalls(t *testing.T) {
 			"[DONE]",
 		}
 		for _, chunk := range chunks {
-			fmt.Fprintf(w, "data: %s\n\n", chunk)
+			_, _ = fmt.Fprintf(w, "data: %s\n\n", chunk)
 			w.(http.Flusher).Flush()
 			time.Sleep(10 * time.Millisecond)
 		}

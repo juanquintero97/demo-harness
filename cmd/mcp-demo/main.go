@@ -23,7 +23,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("Failed to create temp dir: %v", err)
 	}
-	defer os.RemoveAll(tmpDir)
+	defer func() { _ = os.RemoveAll(tmpDir) }()
 
 	serverBinary := filepath.Join(tmpDir, "test-mcp-server")
 	cmd := exec.Command("go", "build", "-o", serverBinary, "./internal/mcp/testserver")
@@ -45,7 +45,7 @@ func main() {
 	if err := client.Start(ctx); err != nil {
 		log.Fatalf("Failed to start client: %v", err)
 	}
-	defer client.Close()
+	defer func() { _ = client.Close() }()
 
 	fmt.Printf("Conectado a: %s v%s\n\n", client.ServerInfo().Name, client.ServerInfo().Version)
 

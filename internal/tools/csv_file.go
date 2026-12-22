@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/csv"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -143,10 +142,10 @@ func (e *csvFileExecutor) Execute(ctx context.Context, call agent.ToolCall) (age
 	// Set delimiter
 	delimiter := ','
 	if args.Delimiter != "" {
-		if len(args.Delimiter) != 1 {
+		if len(args.Delimiter) != 1 || args.Delimiter[0] == ' ' || args.Delimiter[0] == '"' || args.Delimiter[0] == '\r' || args.Delimiter[0] == '\n' {
 			return agent.ToolResult{
 				ToolCallID: call.ID,
-				Error:      "delimiter must be a single character",
+				Error:      "delimiter must be a single character and not a space or control character",
 			}, nil
 		}
 		delimiter = rune(args.Delimiter[0])
@@ -179,7 +178,7 @@ func (e *csvFileExecutor) executeRead(callID, safePath string, delimiter rune, h
 			Error:      fmt.Sprintf("failed to open file: %v", err),
 		}, nil
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 
 	// Check file size
 	info, err := file.Stat()
@@ -403,7 +402,7 @@ func (e *csvFileExecutor) executeWrite(callID string, safePath string, content s
 			Error:      fmt.Sprintf("failed to create file: %v", err),
 		}, nil
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 
 	csvWriter = csv.NewWriter(file)
 	csvWriter.Comma = delimiter
@@ -429,68 +428,6 @@ func (e *csvFileExecutor) executeWrite(callID string, safePath string, content s
 }
 
 func (e *csvFileExecutor) resolvePath(requestedPath string) (string, error) {
-	// Clean the requested path
-	cleaned := filepath.Clean(requestedPath)
-
-	// Reject absolute paths
-	if filepath.IsAbs(cleaned) {
-		return "", errors.New("absolute paths are not allowed")
-	}
-
-	// Reject paths that try to escape with ..
-	if strings.HasPrefix(cleaned, "..") || strings.Contains(cleaned, string(filepath.Separator)+"..") {
-		return "", errors.New("path traversal not allowed")
-	}
-
-	// Get absolute base directory
-	absBase, err := filepath.Abs(e.config.BaseDir)
-	if err != nil {
-		return "", fmt.Errorf("invalid base directory: %w", err)
-	}
-
-	// Join and get absolute path of target
-	targetPath := filepath.Join(absBase, cleaned)
-	absTarget, err := filepath.Abs(targetPath)
-	if err != nil {
-		return "", fmt.Errorf("invalid target path: %w", err)
-	}
-
-	// Verify target is within base directory
-	rel, err := filepath.Rel(absBase, absTarget)
-	if err != nil {
-		return "", fmt.Errorf("path resolution failed: %w", err)
-	}
-
-	if strings.HasPrefix(rel, "..") {
-		return "", errors.New("path traversal not allowed")
-	}
-
-	// Verify extension is allowed (only .csv)
-	ext := strings.ToLower(filepath.Ext(cleaned))
-	if ext != ".csv" {
-		return "", fmt.Errorf("file extension not allowed: %s (only .csv allowed)", ext)
-	}
-
-	// If symlinks not allowed, verify the resolved path is still within base
-	if !e.config.AllowSymlinks {
-		evalBase, err := filepath.EvalSymlinks(absBase)
-		if err != nil {
-			evalBase = absBase
-		}
-
-		evalTarget, err := filepath.EvalSymlinks(absTarget)
-		if err != nil {
-			if !os.IsNotExist(err) {
-				return "", fmt.Errorf("symlink resolution failed: %w", err)
-			}
-		} else {
-			evalRel, err := filepath.Rel(evalBase, evalTarget)
-			if err != nil || strings.HasPrefix(evalRel, "..") {
-				return "", errors.New("symlink points outside allowed directory")
-			}
-			absTarget = evalTarget
-		}
-	}
-
-	return absTarget, nil
+	// Use the safe resolver with .csv extension validation
+	return resolveWithinBase(e.config.BaseDir, requestedPath, map[string]bool{".csv": true})
 }

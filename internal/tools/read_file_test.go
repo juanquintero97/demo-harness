@@ -25,19 +25,19 @@ func setupTestDir(t *testing.T) (string, func()) {
 
 	for path, content := range testFiles {
 		fullPath := filepath.Join(tmpDir, path)
-		os.MkdirAll(filepath.Dir(fullPath), 0755)
-		os.WriteFile(fullPath, []byte(content), 0644)
+		_ = os.MkdirAll(filepath.Dir(fullPath), 0755)
+		_ = os.WriteFile(fullPath, []byte(content), 0644)
 	}
 
 	// Create a symlink inside the test dir pointing to a file inside
-	os.Symlink("simple.txt", filepath.Join(tmpDir, "link_to_simple.txt"))
+	_ = os.Symlink("simple.txt", filepath.Join(tmpDir, "link_to_simple.txt"))
 
 	// Create a symlink pointing outside (will be created in cleanup)
 	outsideFile := filepath.Join(os.TempDir(), "outside_secret.txt")
-	os.WriteFile(outsideFile, []byte("SECRET OUTSIDE DATA"), 0644)
+	_ = os.WriteFile(outsideFile, []byte("SECRET OUTSIDE DATA"), 0644)
 
 	cleanup := func() {
-		os.Remove(outsideFile)
+		_ = os.Remove(outsideFile)
 	}
 
 	return tmpDir, cleanup
@@ -179,11 +179,11 @@ func TestReadFile_SymlinkOutsideDenied(t *testing.T) {
 
 	// Create a symlink pointing outside
 	outsideFile := filepath.Join(os.TempDir(), "outside_secret.txt")
-	os.WriteFile(outsideFile, []byte("SECRET OUTSIDE DATA"), 0644)
-	defer os.Remove(outsideFile)
+	_ = os.WriteFile(outsideFile, []byte("SECRET OUTSIDE DATA"), 0644)
+	defer func() { _ = os.Remove(outsideFile) }()
 
 	linkPath := filepath.Join(baseDir, "link_to_outside")
-	os.Symlink(outsideFile, linkPath)
+	_ = os.Symlink(outsideFile, linkPath)
 
 	config := DefaultReadFileConfig(baseDir)
 	tool := NewReadFileTool(config)

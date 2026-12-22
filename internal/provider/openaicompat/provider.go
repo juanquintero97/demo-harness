@@ -72,10 +72,7 @@ func New(cfg Config, specs []ToolSpec) (*Provider, error) {
 
 	tools := make([]wireTool, 0, len(specs))
 	for _, s := range specs {
-		tools = append(tools, wireTool{
-			Type:     "function",
-			Function: wireFunction{Name: s.Name, Description: s.Description, Parameters: s.Parameters},
-		})
+		tools = append(tools, wireTool{Type: "function", Function: wireFunction(s)})
 	}
 
 	return &Provider{
@@ -153,7 +150,7 @@ func (p *Provider) CompleteStream(ctx context.Context, history []agent.Message) 
 			errCh <- fmt.Errorf("openaicompat: send stream request: %w", err)
 			return
 		}
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 
 		if resp.StatusCode < 200 || resp.StatusCode > 299 {
 			data, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodyBytes))
@@ -169,6 +166,15 @@ func (p *Provider) CompleteStream(ctx context.Context, history []agent.Message) 
 
 		var accumulatedContent strings.Builder
 		var toolCalls []agent.ToolCall
+		argAccumulators := make(map[int]*strings.Builder)
+
+		// Helper to get or create accumulator for an index
+		getAccumulator := func(idx int) *strings.Builder {
+			if _, ok := argAccumulators[idx]; !ok {
+				argAccumulators[idx] = &strings.Builder{}
+			}
+			return argAccumulators[idx]
+		}
 
 		for scanner.Scan() {
 			select {
@@ -203,32 +209,27 @@ func (p *Provider) CompleteStream(ctx context.Context, history []agent.Message) 
 
 			// Handle tool calls in streaming
 			for _, tc := range delta.ToolCalls {
+				// Arguments arrive as text fragments; accumulate all fragments
+				// for this index and parse the complete JSON at the end.
 				if tc.Index >= len(toolCalls) {
 					toolCalls = append(toolCalls, agent.ToolCall{
 						ID:       tc.ID,
 						Name:     tc.Function.Name,
-						Arguments: json.RawMessage(tc.Function.Arguments),
+						Arguments: nil,
 					})
-				} else {
-					// Append to existing tool call arguments
-					existing := toolCalls[tc.Index]
-					var args map[string]any
-					json.Unmarshal(existing.Arguments, &args)
-					var newArgs map[string]any
-					json.Unmarshal([]byte(tc.Function.Arguments), &newArgs)
-					for k, v := range newArgs {
-						args[k] = v
-					}
-					updated, _ := json.Marshal(args)
-					toolCalls[tc.Index] = agent.ToolCall{
-						ID:       existing.ID,
-						Name:     existing.Name,
-						Arguments: updated,
-					}
 				}
+				acc := getAccumulator(tc.Index)
+				acc.WriteString(tc.Function.Arguments)
 			}
 
 			if chunk.Choices[0].FinishReason != "" {
+				// Parse accumulated arguments into complete JSON for each tool call
+				for i := range toolCalls {
+					if argStr := argAccumulators[i]; argStr != nil {
+						argsJSON := json.RawMessage(argStr.String())
+						toolCalls[i].Arguments = argsJSON
+					}
+				}
 				msgCh <- agent.Message{
 					Role:      agent.RoleAssistant,
 					Content:   accumulatedContent.String(),

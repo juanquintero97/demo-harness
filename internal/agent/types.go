@@ -38,6 +38,21 @@ type ToolResult struct {
 	Error      string `json:"error,omitempty"`
 }
 
+// ToolMessage converts a tool result into a message that the model can see.
+// When the tool failed, the error is included in the content so the model
+// can correct the tool call on its next iteration.
+func ToolMessage(call ToolCall, result ToolResult) Message {
+	content := result.Content
+	if result.Error != "" {
+		content = "error: " + result.Error
+	}
+	return Message{
+		Role:       RoleTool,
+		Content:    content,
+		ToolCallID: call.ID,
+	}
+}
+
 // Provider defines the interface for an LLM provider.
 // The consumer (agent loop) defines this interface, keeping it small and focused.
 type Provider interface {

@@ -182,12 +182,12 @@ func TestFullStack_RealProvider_AllTools(t *testing.T) {
 			if attempts.Add(1) == 1 {
 				w.Header().Set("Retry-After", "0")
 				w.WriteHeader(http.StatusTooManyRequests)
-				w.Write([]byte(`{"error":"rate limit"}`))
+				_, _ = w.Write([]byte(`{"error":"rate limit"}`))
 				return
 			}
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusOK)
-			w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"ok"}}]}`))
+			_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"ok"}}]}`))
 		}))
 		defer srv.Close()
 
@@ -461,7 +461,7 @@ func TestHTTPServer_RealProvider(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		if resp.StatusCode != http.StatusOK {
 			t.Errorf("Health check failed: %d", resp.StatusCode)
 		}
@@ -484,7 +484,7 @@ func TestHTTPServer_RealProvider(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("Chat failed: %d", resp.StatusCode)

@@ -13,7 +13,7 @@ El objetivo no es producir código de producción, sino responder preguntas conc
 - Go instalado y verificado en el equipo de trabajo, con `go test -race`, `go vet` y `golangci-lint` funcionando.
 - Fork de `byo-coding-agent` clonado, compilando y con sus tests en verde.
 - Laboratorio del Día 1 completado (CLI de práctica con lógica en `internal/` y punto de entrada en `cmd/`).
-- Pendiente: API key para configurar Cline y probar con un modelo real.
+- ✅ API key configurada y validada - PoC 6 completada con modelo real (OpenRouter Free Model Router)
 
 ## 3. Reglas comunes a todas las PoC
 
@@ -27,14 +27,14 @@ El objetivo no es producir código de producción, sino responder preguntas conc
 
 ## 4. Vista general
 
-| PoC | Tema | Duración estimada | Necesita API key |
-| --- | --- | --- | --- |
-| 1 | Bucle del agente con proveedor falso | 1 a 2 días | No |
-| 2 | Tool segura para leer archivos | 1 día | No |
-| 3 | Subagentes en paralelo | 1 a 2 días | No |
-| 4 | Cliente MCP | 1 a 2 días | No |
-| 5 | Microservicio con streaming (SSE) | 1 a 2 días | No |
-| 6 | Integración con modelo real y Cline | 1 día | Sí |
+| PoC | Tema | Duración estimada | Necesita API key | Estado |
+| --- | --- | --- | --- | --- |
+| 1 | Bucle del agente con proveedor falso | 1 a 2 días | No | ✅ Completada |
+| 2 | Tool segura para leer archivos | 1 día | No | ✅ Completada |
+| 3 | Subagentes en paralelo | 1 a 2 días | No | ✅ Completada |
+| 4 | Cliente MCP | 1 a 2 días | No | ✅ Completada |
+| 5 | Microservicio con streaming (SSE) | 1 a 2 días | No | ✅ Completada |
+| 6 | Integración con modelo real y Cline | 1 día | Sí | ✅ Completada |
 
 Orden recomendado: la PoC 1 primero, porque las demás se apoyan en ella. Las PoC 2 a 5 pueden repartirse entre integrantes del equipo una vez terminada la 1.
 
@@ -237,16 +237,26 @@ Orden recomendado: la PoC 1 primero, porque las demás se apoyan en ella. Las Po
 - El bucle de la PoC 1 funciona con el proveedor real sin cambiar el código del bucle, solo la implementación de la interfaz. Esa es la prueba de que el diseño por interfaces valió la pena.
 - La llave no aparece en el historial de Git.
 
+**Implementación realizada:**
+- Proveedor `openaicompat.Provider` genérico compatible con OpenAI-compatible (OpenRouter, LiteLLM proxy)
+- Tipo `Secret` que implementa `fmt.Stringer`, `slog.LogValuer`, `encoding.TextMarshaler`, `json.Marshaler` para redactar la API key en todas las salidas
+- Function Calling/Tools: pasa definiciones JSON Schema, modelo ejecuta tools
+- Streaming SSE para PoC 5 via `CompleteStream`
+- Reintentos robustos: backoff exponencial + jitter + `Retry-After`, solo en 429/5xx/errores de red
+- Variables estandarizadas `LLM_*` compartidas entre `agentd` y `openrouter-demo` (legacy `OPENROUTER_*` compatible)
+- Selector `PROVIDER=scripted|openai` alterna mock/real sin cambios de código
+- Tests unitarios completos con `httptest` (12 tests: protocolo, reintentos, cancelación, key leak)
+
 ## 11. Seguimiento del avance
 
 Usa esta lista y actualízala al cerrar cada PoC.
 
-- PoC 1: bucle del agente con mock. Estado: pendiente.
-- PoC 2: tool segura de lectura de archivos. Estado: pendiente.
-- PoC 3: subagentes en paralelo. Estado: pendiente.
-- PoC 4: cliente MCP. Estado: pendiente.
-- PoC 5: microservicio con SSE. Estado: pendiente.
-- PoC 6: modelo real y Cline. Estado: bloqueada hasta recibir la API key.
+- PoC 1: bucle del agente con mock. Estado: ✅ **Completada** (incluye ToolMessage para errores visibles al modelo)
+- PoC 2: tool segura de lectura de archivos. Estado: ✅ **Completada** (read_file, write_file, csv_file, fetch con fsutils.resolveWithinBase)
+- PoC 3: subagentes en paralelo. Estado: ✅ **Completada** (Run devuelve causa real del error)
+- PoC 4: cliente MCP. Estado: ✅ **Completada** (stderr drain, buffers 4MB, close idempotente)
+- PoC 5: microservicio con SSE. Estado: ✅ **Completada** (DTOs públicos, ResponseController, Unwrap middleware)
+- PoC 6: modelo real y Cline. Estado: ✅ **Completada** (openaicompat.Provider, Secret type, streaming, LLM_* vars estandarizadas)
 
 ## 12. Riesgos generales
 

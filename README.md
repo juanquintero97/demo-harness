@@ -90,6 +90,117 @@ export OPENROUTER_API_KEY=sk-or-v1-...
 go run ./cmd/openrouter-demo
 ```
 
+## Servidor HTTP de Producción (`agentd`)
+
+El binario `agentd` expone una API REST con Server-Sent Events (SSE) en `http://127.0.0.1:8080`.
+
+### Endpoints
+
+| Endpoint | Método | Descripción |
+|----------|--------|-------------|
+| `/health` | GET | Health check |
+| `/v1/chat` | POST | Chat con streaming SSE |
+
+### Ejecutar el servidor
+
+```bash
+# Mock provider (sin API key, para testing)
+PROVIDER=scripted go run ./cmd/agentd
+
+# Proveedor real (OpenRouter, LiteLLM, etc.) - .env carga automático
+cp .env.example .env
+# Edita .env con: LLM_BASE_URL, LLM_API_KEY, LLM_MODEL
+PROVIDER=openai go run ./cmd/agentd
+```
+
+### Probar con curl
+
+**Health check:**
+```bash
+curl http://127.0.0.1:8080/health
+# {"status":"ok"}
+```
+
+**Chat con streaming (SSE):**
+```bash
+curl -N -X POST http://127.0.0.1:8080/v1/chat \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: text/event-stream' \
+  -d '{"messages":[{"role":"user","content":"Lee README.md y resume en 3 líneas"}]}'
+```
+
+> **Importante:** Usa `-N` / `--no-buffer` para desactivar buffering y ver los eventos SSE en tiempo real.
+
+**Ejemplo con tools (fetch + write_file):**
+```bash
+curl -N -X POST http://127.0.0.1:8080/v1/chat \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: text/event-stream' \
+  -d '{
+    "messages": [
+      {"role": "user", "content": "Haz estas 3 cosas:
+1. Fetch a https://api-colombia.com/api/v1/Region
+2. Fetch a https://api-colombia.com/api/v1/Department
+3. Escribe report.md con cruce de departamentos por región"}
+    ]
+  }'
+```
+
+### Probar con Postman
+
+1. **Crear request:**
+   - Method: `POST`
+   - URL: `http://127.0.0.1:8080/v1/chat`
+   - Headers:
+     - `Content-Type: application/json`
+     - `Accept: text/event-stream`
+   - Body → raw → JSON:
+   ```json
+   {
+     "messages": [
+       {"role": "user", "content": "Lee README.md y resume en 3 líneas"}
+     ]
+   }
+   ```
+
+2. **Enviar y ver respuesta SSE:** Postman muestra los eventos incrementalmente en la pestaña "Response".
+
+### Formato de eventos SSE
+
+```
+event: message
+data: {"role":"assistant","content":"Hola","tool_calls":[],"tool_call_id":""}
+
+event: tool_call
+data: {"id":"call_1","name":"read_file","arguments":"\"{\\\"path\\\":\\\"README.md\\\"}\""}
+
+event: message
+data: {"role":"tool","content":"Contenido del archivo...","tool_call_id":"call_1"}
+
+event: message
+data: {"role":"assistant","content":"Resumen...","tool_calls":[],"tool_call_id":""}
+
+event: done
+data: {}
+```
+
+### Variables de entorno para `agentd`
+
+| Variable | Default | Descripción |
+|----------|---------|-------------|
+| `ADDR` | `127.0.0.1:8080` | Dirección de escucha |
+| `PROVIDER` | `scripted` | `scripted` (mock) o `openai` (real) |
+| `LLM_BASE_URL` | - | Base URL del proveedor (OpenRouter, etc.) |
+| `LLM_API_KEY` | - | **Requerido para `openai`** |
+| `LLM_MODEL` | - | Modelo a usar |
+
+### Notas importantes
+
+- **Dominios permitidos para `fetch`:** `api-colombia.com`, `httpbin.org`, `jsonplaceholder.typicode.com`, `openrouter.ai`
+- **Bloqueados:** `localhost`, `127.0.0.1`, `0.0.0.0`, `169.254.169.254` (protección SSRF)
+- **Timeout de request:** 2 minutos (configurable en `ServerConfig`)
+- **El `.env` se carga automáticamente** desde la raíz del proyecto
+
 ## Qué se Implementó en Cada PoC
 
 ### PoC 1: Bucle del Agente (`internal/agent/`)
@@ -150,15 +261,27 @@ go run ./cmd/openrouter-demo
 | `read_file` | `.txt`, `.md`, `.markdown` | Lectura segura con límites de tamaño |
 | `write_file` | `.txt`, `.md`, `.markdown` | Escritura segura, overwrite configurable |
 | `csv_file` | `.csv` | **Nueva** - Lectura/escritura CSV con delimitador configurable, headers, límites de filas |
-| `fetch` | N/A | HTTP/HTTPS a APIs públicas con allow/block list, timeouts |
+| `fetch` | N/A | HTTP/HTTPS a APIs públicas con allow/block list, timeouts, protección SSRF (IPs privadas, redirecciones limitadas) |
 
 ## Calidad
 
 - ✅ `go test -race ./...` - Sin data races
 - ✅ `go test -race -count=20 ./internal/...` - Sin flakiness
 - ✅ `go vet ./...` - Sin avisos
+- ✅ `golangci-lint run ./...` - **0 issues** (errcheck, staticcheck, unused)
 - ✅ Errores siempre envueltos con `%w`
 - ✅ `context.Context` como primer parámetro en todo
 - ✅ Mocks primero, modelo real después
 - ✅ README por PoC en `docs/poc*.md`
 - ✅ **Ejercicios de mejora futura** (8 items) documentados en `docs/ejercicios-poc5-mejora-futura.md`
+
+## Mejoras de Seguridad Recientes (Post-PoC 6)
+
+- **Fetch tool endurecida**: Protección SSRF completa - bloquea IPs loopback, privadas, link-local, metadata (169.254.169.254); límite de 3 redirecciones con validación de destino; allow/block lists de dominios por host:port
+- **Path resolution segura**: Nuevo `fsutils.resolveWithinBase()` para `write_file` y `csv_file` - resuelve symlinks en componentes intermedios del padre, valida extensiones permitidas, escritura atómica (tmp + rename)
+- **read_file no bloqueante**: Usa `O_NONBLOCK` para evitar bloqueos en FIFOs/sockets
+- **Variables estandarizadas**: `LLM_*` prefix compartido entre `agentd` y `openrouter-demo` (legacy `OPENROUTER_*` sigue funcionando)
+- **MCP client robusto**: Drenaje de stderr, buffers 4MB, close idempotente
+- **Streaming tool args**: Acumulación correcta de fragmentos por índice en streaming SSE
+- **Subagent runner**: Devuelve causa real del error (no "context canceled")
+- **Error handling en tools**: Errores de tools ahora visibles para el modelo con prefijo "error: 

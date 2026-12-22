@@ -75,13 +75,17 @@ func (r *Runner) Run(ctx context.Context, configs []SubAgentConfig) ([]Result, e
 	}
 
 	if err := g.Wait(); err != nil {
-		// Find the first error for the return value
+		// Return the actual first error from results (not the context
+		// cancellation that errgroup may wrap), so the cause is visible.
 		var firstErr error
 		for _, r := range results {
 			if r.Error != nil {
 				firstErr = r.Error
 				break
 			}
+		}
+		if firstErr == nil {
+			firstErr = err // fallback if no specific error recorded
 		}
 		return results, fmt.Errorf("subagent failed: %w", firstErr)
 	}

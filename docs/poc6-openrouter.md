@@ -42,13 +42,15 @@ Se implementó un proveedor `openaicompat.Provider` genérico compatible con cua
 | `LLM_API_KEY` | **Requerida para `openai`** - API key | - |
 | `LLM_MODEL` | Modelo a usar | Requerido para `openai` |
 
-### Para `openrouter-demo` (demo interactiva) - usa prefijo `OPENROUTER_`
+### Para `openrouter-demo` (demo interactiva) - usa prefijo estandarizado `LLM_*` (compartido con `agentd`)
 
 | Variable | Descripción | Default |
 |----------|-------------|---------|
-| `OPENROUTER_API_KEY` | **Requerida** - API key OpenRouter | - |
-| `OPENROUTER_BASE_URL` | Base URL | `https://openrouter.ai/api/v1` |
-| `OPENROUTER_MODEL` | Modelo | `openrouter/free` |
+| `LLM_API_KEY` | **Requerida** - API key (OpenRouter, etc.) | - |
+| `LLM_BASE_URL` | Base URL | `https://openrouter.ai/api/v1` |
+| `LLM_MODEL` | Modelo | `openrouter/free` |
+
+> **Compatibilidad legacy**: `OPENROUTER_API_KEY`, `OPENROUTER_BASE_URL`, `OPENROUTER_MODEL` siguen funcionando (override de `LLM_*`).
 
 ## Arquitectura
 
@@ -109,10 +111,10 @@ curl -N -X POST http://127.0.0.1:8080/v1/chat \
 
 # Opción 1: Archivo .env (recomendado - carga automática)
 cp .env.example .env
-# Edita .env con tu LLM_API_KEY
+# Edita .env con tu LLM_API_KEY, LLM_BASE_URL, LLM_MODEL
 go run ./cmd/openrouter-demo
 
-# Opción 2: Variable de entorno (override .env)
+# Opción 2: Variables de entorno (override .env) - estandarizadas LLM_*
 export LLM_API_KEY=sk-or-v1-...
 export LLM_BASE_URL=https://openrouter.ai/api/v1
 export LLM_MODEL=openrouter/free

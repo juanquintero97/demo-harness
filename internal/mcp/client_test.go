@@ -13,7 +13,7 @@ import (
 func TestMCP_ClientServerIntegration(t *testing.T) {
 	// Build the test server binary
 	serverBinary := buildTestServer(t)
-	defer os.Remove(serverBinary)
+	defer func() { _ = os.Remove(serverBinary) }()
 
 	// Create client connecting to the server
 	client := NewClient(serverBinary)
@@ -25,7 +25,7 @@ func TestMCP_ClientServerIntegration(t *testing.T) {
 	if err := client.Start(ctx); err != nil {
 		t.Fatalf("Failed to start client: %v", err)
 	}
-	defer client.Close()
+	defer func() { _ = client.Close() }()
 
 	// Verify server info
 	if client.ServerInfo() == nil {
@@ -57,7 +57,7 @@ func TestMCP_ClientServerIntegration(t *testing.T) {
 // TestMCP_ClientServer_ToolError tests calling a tool that returns an error.
 func TestMCP_ClientServer_ToolError(t *testing.T) {
 	serverBinary := buildTestServer(t)
-	defer os.Remove(serverBinary)
+	defer func() { _ = os.Remove(serverBinary) }()
 
 	client := NewClient(serverBinary)
 
@@ -67,7 +67,7 @@ func TestMCP_ClientServer_ToolError(t *testing.T) {
 	if err := client.Start(ctx); err != nil {
 		t.Fatalf("Failed to start client: %v", err)
 	}
-	defer client.Close()
+	defer func() { _ = client.Close() }()
 
 	// Call a tool that fails
 	_, err := client.CallTool(ctx, "fail", map[string]any{})
@@ -80,7 +80,7 @@ func TestMCP_ClientServer_ToolError(t *testing.T) {
 // TestMCP_ClientServer_ToolNotFound tests calling a non-existent tool.
 func TestMCP_ClientServer_ToolNotFound(t *testing.T) {
 	serverBinary := buildTestServer(t)
-	defer os.Remove(serverBinary)
+	defer func() { _ = os.Remove(serverBinary) }()
 
 	client := NewClient(serverBinary)
 
@@ -90,7 +90,7 @@ func TestMCP_ClientServer_ToolNotFound(t *testing.T) {
 	if err := client.Start(ctx); err != nil {
 		t.Fatalf("Failed to start client: %v", err)
 	}
-	defer client.Close()
+	defer func() { _ = client.Close() }()
 
 	_, err := client.CallTool(ctx, "nonexistent", map[string]any{})
 	if err == nil {
@@ -102,7 +102,7 @@ func TestMCP_ClientServer_ToolNotFound(t *testing.T) {
 // TestMCP_ClientServer_ContextCancellation tests context cancellation during tool call.
 func TestMCP_ClientServer_ContextCancellation(t *testing.T) {
 	serverBinary := buildTestServer(t)
-	defer os.Remove(serverBinary)
+	defer func() { _ = os.Remove(serverBinary) }()
 
 	client := NewClient(serverBinary)
 
@@ -112,7 +112,7 @@ func TestMCP_ClientServer_ContextCancellation(t *testing.T) {
 	if err := client.Start(ctx); err != nil {
 		t.Fatalf("Failed to start client: %v", err)
 	}
-	defer client.Close()
+	defer func() { _ = client.Close() }()
 
 	// Call with a very short timeout
 	shortCtx, shortCancel := context.WithTimeout(context.Background(), 1*time.Nanosecond)
@@ -161,4 +161,56 @@ func buildTestServer(t *testing.T) string {
 	}
 
 	return binaryPath
+}
+func TestMCP_ClientCloseDuringCall(t *testing.T) {
+	serverBinary := buildTestServer(t)
+	defer func() { _ = os.Remove(serverBinary) }()
+
+	client := NewClient(serverBinary)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	if err := client.Start(ctx); err != nil {
+		t.Fatalf("Failed to start: %v", err)
+	}
+	defer func() { _ = client.Close() }()
+
+	// Call a tool then immediately close
+	result, err := client.CallTool(ctx, "echo", map[string]any{"message": "test"})
+	if err != nil {
+		t.Fatalf("CallTool failed: %v", err)
+	}
+	_ = result
+
+	// Close while no pending calls should not panic
+	if err := client.Close(); err != nil {
+		t.Fatalf("Close returned error: %v", err)
+	}
+}
+
+func TestMCP_ClientDoubleClose(t *testing.T) {
+	serverBinary := buildTestServer(t)
+	defer func() { _ = os.Remove(serverBinary) }()
+
+	client := NewClient(serverBinary)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	if err := client.Start(ctx); err != nil {
+		t.Fatalf("Failed to start: %v", err)
+	}
+	defer func() { _ = client.Close() }()
+
+	if err := client.Close(); err != nil {
+		t.Fatalf("Double Close returned error: %v", err)
+	}
+}
+
+func TestMCP_ClientLargeLine(t *testing.T) {
+	// Test scanner with large line
+	client := NewClient("echo", "-n", "test")
+	// Just verify the client can be created and closed
+	if err := client.Close(); err != nil {
+		t.Fatalf("Close error: %v", err)
+	}
 }

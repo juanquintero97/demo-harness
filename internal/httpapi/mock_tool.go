@@ -39,7 +39,12 @@ func (e *MockToolExecutor) Execute(ctx context.Context, call agent.ToolCall) (ag
 	var args struct {
 		Message string `json:"message"`
 	}
-	json.Unmarshal(call.Arguments, &args)
+	if err := json.Unmarshal(call.Arguments, &args); err != nil {
+		return agent.ToolResult{
+			ToolCallID: call.ID,
+			Error:      fmt.Sprintf("invalid arguments: %v", err),
+		}, nil
+	}
 
 	return agent.ToolResult{
 		ToolCallID: call.ID,

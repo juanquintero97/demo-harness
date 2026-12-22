@@ -3,6 +3,7 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -235,7 +236,7 @@ func TestWriteFile_NoOverwrite(t *testing.T) {
 	defer cleanup()
 
 	// Pre-create file
-	os.WriteFile(filepath.Join(baseDir, "existing.txt"), []byte("original"), 0644)
+	_ = os.WriteFile(filepath.Join(baseDir, "existing.txt"), []byte("original"), 0644)
 
 	config := DefaultWriteFileConfig(baseDir)
 	config.AllowOverwrite = false
@@ -260,7 +261,7 @@ func TestWriteFile_WithOverwrite(t *testing.T) {
 	defer cleanup()
 
 	// Pre-create file
-	os.WriteFile(filepath.Join(baseDir, "existing.txt"), []byte("original"), 0644)
+	_ = os.WriteFile(filepath.Join(baseDir, "existing.txt"), []byte("original"), 0644)
 
 	config := DefaultWriteFileConfig(baseDir)
 	config.AllowOverwrite = true
@@ -377,5 +378,33 @@ func TestWriteFile_ContextCancellation(t *testing.T) {
 
 	if result.Error == "" {
 		t.Fatal("Expected error for cancelled context, got none")
+	}
+}
+func TestWriteFile_SymlinkOutsideDenied(t *testing.T) {
+	baseDir := t.TempDir()
+	outsideDir := t.TempDir()
+
+	// Create a symlink inside baseDir pointing outside
+	linkPath := filepath.Join(baseDir, "link_to_outside")
+	if err := os.Symlink(outsideDir, linkPath); err != nil {
+		t.Fatal(err)
+	}
+
+	config := DefaultWriteFileConfig(baseDir)
+	tool := NewWriteFileTool(config)
+
+	ctx := context.Background()
+	call := agent.ToolCall{
+		ID:        "w1",
+		Name:      "write_file",
+		Arguments: json.RawMessage(`{"path":"link_to_outside/x.txt","content":"secret"}`),
+	}
+
+	result, err := tool.Executor.Execute(ctx, call)
+	if err != nil {
+		t.Fatalf("execute error: %v", err)
+	}
+	if result.Error == "" {
+		t.Errorf("Expected symlink outside to be denied, got: %s", result.Content)
 	}
 }

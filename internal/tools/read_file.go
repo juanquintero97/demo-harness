@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"demo-harness/internal/agent"
 )
@@ -119,15 +120,15 @@ func (e *readFileExecutor) Execute(ctx context.Context, call agent.ToolCall) (ag
 	default:
 	}
 
-	// Open file with size limit
-	file, err := os.Open(safePath)
+	// Open file with size limit; O_NONBLOCK prevents FIFO from blocking
+	file, err := os.OpenFile(safePath, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return agent.ToolResult{
 			ToolCallID: call.ID,
 			Error:      fmt.Sprintf("failed to open file: %v", err),
 		}, nil
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 
 	// Get file info for size check
 	info, err := file.Stat()

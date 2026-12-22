@@ -41,8 +41,10 @@ func main() {
 	csvFileConfig := tools.DefaultCSVFileConfig(projectRoot)
 	registry.Register(tools.NewCSVFileTool(csvFileConfig))
 
-	// Fetch tool for public APIs
+	// Fetch tool for public APIs (restricted to known domains for security)
 	fetchConfig := tools.DefaultFetchConfig()
+	fetchConfig.AllowedDomains = []string{"api-colombia.com", "httpbin.org", "jsonplaceholder.typicode.com", "openrouter.ai"}
+	fetchConfig.BlockedDomains = []string{"localhost", "127.0.0.1", "0.0.0.0", "169.254.169.254"}
 	registry.Register(tools.NewFetchTool(fetchConfig))
 
 	// Convert registry to agent.ToolExecutor map

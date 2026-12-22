@@ -125,7 +125,14 @@ func (s *Server) handleToolCall(ctx context.Context, req JSONRPCRequest) {
 	var params ToolCallRequest
 	if req.Params != nil {
 		data, _ := json.Marshal(req.Params)
-		json.Unmarshal(data, &params)
+		if err := json.Unmarshal(data, &params); err != nil {
+			s.writeResponse(JSONRPCResponse{
+				JSONRPC: "2.0",
+				ID:      req.ID,
+				Error:   &JSONRPCError{Code: -32700, Message: "parse params: " + err.Error()},
+			})
+			return
+		}
 	}
 
 	s.mu.RLock()
@@ -173,5 +180,5 @@ func (s *Server) writeError(id *int64, code int, message, data string) {
 
 func (s *Server) writeResponse(resp JSONRPCResponse) {
 	data, _ := json.Marshal(resp)
-	fmt.Fprintln(s.stdout, string(data))
+	_, _ = fmt.Fprintln(s.stdout, string(data))
 }

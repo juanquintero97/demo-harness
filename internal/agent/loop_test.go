@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -281,8 +282,9 @@ func TestAgentLoop_ToolExecutionError(t *testing.T) {
 		if msg.Role == RoleTool && msg.ToolCallID == "call_1" {
 			foundToolError = true
 			// The error should be in the message content (since Error field is not exposed in Message)
-			if msg.Content != "tool execution failed intentionally" {
-				t.Errorf("Expected tool error content, got: %s", msg.Content)
+			// New behavior: errors are prefixed with "error: " so the model can see them
+			if msg.Content != "error: tool execution failed intentionally" {
+				t.Errorf("Expected tool error content with prefix, got: %s", msg.Content)
 			}
 			break
 		}
@@ -324,4 +326,59 @@ func TestAgentLoop_ContextTimeout(t *testing.T) {
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("Expected context.DeadlineExceeded, got %v", err)
 	}
+}
+
+func TestAgentLoop_ToolErrorVisibleToModel(t *testing.T) {
+	// Mock provider that returns a tool call; the tool executor fails
+	mock := NewMockProvider([]Message{
+		{
+			Role: RoleAssistant,
+			Content: "Let me try",
+			ToolCalls: []ToolCall{
+				{ID: "c1", Name: "read_file", Arguments: json.RawMessage(`{"path": "../etc/passwd"}`)},
+			},
+		},
+		{
+			Role:    RoleAssistant,
+			Content: "Done",
+		},
+	})
+
+	config := AgentLoopConfig{
+		Provider: mock,
+		MaxIterations: 5,
+		Tools: map[string]ToolExecutor{
+			"read_file": &failingToolExecutor{},
+		},
+	}
+
+	result, err := AgentLoop(context.Background(), config, []Message{
+		{Role: RoleUser, Content: "test"},
+	})
+	if err != nil {
+		t.Fatalf("AgentLoop returned error: %v", err)
+	}
+
+	for _, msg := range result {
+		if msg.Role == RoleTool && msg.ToolCallID == "c1" {
+			if !strings.HasPrefix(msg.Content, "error:") {
+				t.Errorf("Expected message to start with 'error:', got: %s", msg.Content)
+			}
+			if !strings.Contains(msg.Content, "path traversal") {
+				t.Errorf("Expected error to contain path traversal message, got: %s", msg.Content)
+			}
+			return
+		}
+	}
+	t.Fatalf("Tool message not found in result: %+v", result)
+}
+
+// failingToolExecutor is a tool executor that always fails
+type failingToolExecutor struct{}
+
+func (f *failingToolExecutor) Execute(ctx context.Context, call ToolCall) (ToolResult, error) {
+	return ToolResult{
+		ToolCallID: call.ID,
+		Error: "path traversal not allowed",
+	}, nil
 }

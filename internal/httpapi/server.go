@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"demo-harness/internal/agent"
@@ -43,11 +44,6 @@ type toolCallEvent struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
 	Arguments string `json:"arguments"`
-}
-
-type toolResultEvent struct {
-	ToolCallID string `json:"tool_call_id"`
-	Content    string `json:"content"`
 }
 
 type errorEvent struct {
@@ -131,18 +127,11 @@ func (r *AgentRunner) Run(ctx context.Context, initialMessages []agent.Message, 
 			if !ok {
 				result := agent.ToolResult{
 					ToolCallID: call.ID,
-					Content:    fmt.Sprintf("tool not found: %s", call.Name),
+					Error:      fmt.Sprintf("tool not found: %s", call.Name),
 				}
-				messages = append(messages, agent.Message{
-					Role:       agent.RoleTool,
-					Content:    result.Content,
-					ToolCallID: call.ID,
-				})
-				onMessage(agent.Message{
-					Role:       agent.RoleTool,
-					Content:    result.Content,
-					ToolCallID: call.ID,
-				})
+				msg := agent.ToolMessage(call, result)
+				messages = append(messages, msg)
+				onMessage(msg)
 				continue
 			}
 
@@ -159,21 +148,13 @@ func (r *AgentRunner) Run(ctx context.Context, initialMessages []agent.Message, 
 				result = agent.ToolResult{
 					ToolCallID: call.ID,
 					Content:    err.Error(),
+					Error:      err.Error(),
 				}
 			}
 
-			messages = append(messages, agent.Message{
-				Role:       agent.RoleTool,
-				Content:    result.Content,
-				ToolCallID: call.ID,
-			})
-
-			// Emit tool result event
-			onMessage(agent.Message{
-				Role:       agent.RoleTool,
-				Content:    result.Content,
-				ToolCallID: call.ID,
-			})
+			msg := agent.ToolMessage(call, result)
+			messages = append(messages, msg)
+			onMessage(msg)
 		}
 	}
 
@@ -326,7 +307,7 @@ func (s *Server) Handler() http.Handler {
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+	_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
 }
 
 func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
@@ -348,11 +329,16 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Check Accept header
+	// Check Accept header (allow SSE or any wildcard/any value that
+	// accepts text/event-stream)
 	accept := r.Header.Get("Accept")
 	if accept != "" && accept != "text/event-stream" && accept != "*/*" {
-		http.Error(w, "not acceptable", http.StatusNotAcceptable)
-		return
+		// Check if the Accept header accepts text/event-stream
+		// Simple heuristic: if it contains "text/event-stream", allow it
+		if !strings.Contains(accept, "text/event-stream") {
+			http.Error(w, "not acceptable", http.StatusNotAcceptable)
+			return
+		}
 	}
 
 	stream, err := newSSEStream(w)

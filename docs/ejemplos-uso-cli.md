@@ -10,7 +10,7 @@ cd demo-harness
 
 # 2. Configurar API key (una sola vez)
 cp .env.example .env
-# Editar .env con tu OPENROUTER_API_KEY
+# Editar .env con tu LLM_API_KEY, LLM_BASE_URL, LLM_MODEL
 
 # 3. Verificar que funciona
 go run ./cmd/openrouter-demo
@@ -183,14 +183,24 @@ Incluye: status code, tiempo de respuesta, y si la respuesta es JSON válida"
 ## Variables de Entorno Útiles
 
 ```bash
+# Configuración estandarizada (compartida con agentd) - RECOMENDADA
+export LLM_API_KEY=sk-or-v1-...
+export LLM_BASE_URL=https://openrouter.ai/api/v1
+export LLM_MODEL=openrouter/free
+
 # Modelo específico (en lugar de free router)
-export OPENROUTER_MODEL=meta-llama/llama-3.1-8b-instruct:free
+export LLM_MODEL=meta-llama/llama-3.1-8b-instruct:free
 
 # O usar modelo de pago si tienes créditos
-export OPENROUTER_MODEL=anthropic/claude-3.5-sonnet
+export LLM_MODEL=anthropic/claude-3.5-sonnet
 
 # Base URL alternativa (para proxies)
+export LLM_BASE_URL=https://openrouter.ai/api/v1
+
+# Compatibilidad legacy (sobreescribe LLM_*)
+export OPENROUTER_API_KEY=sk-or-v1-...
 export OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
+export OPENROUTER_MODEL=openrouter/free
 
 # Timeout más largo para requests lentos (en fetch tool config)
 ```

@@ -16,11 +16,12 @@ func TestFetch_SimpleGET(t *testing.T) {
 	// Create test server
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte("Hello from test server"))
+		_, _ = w.Write([]byte("Hello from test server"))
 	}))
 	defer server.Close()
 
 	config := DefaultFetchConfig()
+	config.AllowLocalhost = true // tests use httptest servers on 127.0.0.1
 	tool := NewFetchTool(config)
 
 	ctx := context.Background()
@@ -45,7 +46,7 @@ func TestFetch_JSONResponse(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
-		json.NewEncoder(w).Encode(map[string]any{
+		_ = json.NewEncoder(w).Encode(map[string]any{
 			"name":  "test",
 			"value": 42,
 			"items": []string{"a", "b", "c"},
@@ -54,6 +55,7 @@ func TestFetch_JSONResponse(t *testing.T) {
 	defer server.Close()
 
 	config := DefaultFetchConfig()
+	config.AllowLocalhost = true // tests use httptest servers on 127.0.0.1
 	tool := NewFetchTool(config)
 
 	ctx := context.Background()
@@ -83,14 +85,15 @@ func TestFetch_POSTWithBody(t *testing.T) {
 			return
 		}
 		buf := make([]byte, r.ContentLength)
-		r.Body.Read(buf)
+		_, _ = r.Body.Read(buf)
 		receivedBody = string(buf)
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte("OK"))
+		_, _ = w.Write([]byte("OK"))
 	}))
 	defer server.Close()
 
 	config := DefaultFetchConfig()
+	config.AllowLocalhost = true // tests use httptest servers on 127.0.0.1
 	tool := NewFetchTool(config)
 
 	ctx := context.Background()
@@ -116,11 +119,12 @@ func TestFetch_CustomHeaders(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		receivedHeader = r.Header.Get("X-Custom-Header")
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte("OK"))
+		_, _ = w.Write([]byte("OK"))
 	}))
 	defer server.Close()
 
 	config := DefaultFetchConfig()
+	config.AllowLocalhost = true // tests use httptest servers on 127.0.0.1
 	tool := NewFetchTool(config)
 
 	ctx := context.Background()
@@ -143,6 +147,7 @@ func TestFetch_CustomHeaders(t *testing.T) {
 
 func TestFetch_InvalidURL(t *testing.T) {
 	config := DefaultFetchConfig()
+	config.AllowLocalhost = true // tests use httptest servers on 127.0.0.1
 	tool := NewFetchTool(config)
 
 	ctx := context.Background()
@@ -162,11 +167,12 @@ func TestFetch_InvalidURL(t *testing.T) {
 func TestFetch_BlockedDomain(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte("Should not reach"))
+		_, _ = w.Write([]byte("Should not reach"))
 	}))
 	defer server.Close()
 
 	config := DefaultFetchConfig()
+	config.AllowLocalhost = true // tests use httptest servers on 127.0.0.1
 	config.BlockedDomains = []string{server.URL[7:]} // Remove "http://"
 	tool := NewFetchTool(config)
 
@@ -187,18 +193,19 @@ func TestFetch_BlockedDomain(t *testing.T) {
 func TestFetch_AllowedDomains(t *testing.T) {
 	server1 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte("Allowed"))
+		_, _ = w.Write([]byte("Allowed"))
 	}))
 	defer server1.Close()
 
 	server2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte("Not allowed"))
+		_, _ = w.Write([]byte("Not allowed"))
 	}))
 	defer server2.Close()
 
 	// Only allow server1 domain
 	config := DefaultFetchConfig()
+	config.AllowLocalhost = true // tests use httptest servers on 127.0.0.1
 	config.AllowedDomains = []string{server1.URL[7:]}
 	tool := NewFetchTool(config)
 
@@ -229,6 +236,7 @@ func TestFetch_AllowedDomains(t *testing.T) {
 
 func TestFetch_InvalidScheme(t *testing.T) {
 	config := DefaultFetchConfig()
+	config.AllowLocalhost = true // tests use httptest servers on 127.0.0.1
 	tool := NewFetchTool(config)
 
 	ctx := context.Background()
@@ -249,11 +257,12 @@ func TestFetch_Timeout(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(2 * time.Second)
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte("slow"))
+		_, _ = w.Write([]byte("slow"))
 	}))
 	defer server.Close()
 
 	config := DefaultFetchConfig()
+	config.AllowLocalhost = true // tests use httptest servers on 127.0.0.1
 	config.Timeout = 100 * time.Millisecond
 	tool := NewFetchTool(config)
 
@@ -274,11 +283,12 @@ func TestFetch_Timeout(t *testing.T) {
 func TestFetch_SizeLimit(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte("This is a long response that exceeds the limit"))
+		_, _ = w.Write([]byte("This is a long response that exceeds the limit"))
 	}))
 	defer server.Close()
 
 	config := DefaultFetchConfig()
+	config.AllowLocalhost = true // tests use httptest servers on 127.0.0.1
 	config.MaxBodySize = 10 // Very small limit
 	tool := NewFetchTool(config)
 
@@ -303,6 +313,7 @@ func TestFetch_SizeLimit(t *testing.T) {
 
 func TestFetch_InvalidArguments(t *testing.T) {
 	config := DefaultFetchConfig()
+	config.AllowLocalhost = true // tests use httptest servers on 127.0.0.1
 	tool := NewFetchTool(config)
 
 	ctx := context.Background()
@@ -338,11 +349,12 @@ func TestFetch_ContextCancellation(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(100 * time.Millisecond)
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte("OK"))
+		_, _ = w.Write([]byte("OK"))
 	}))
 	defer server.Close()
 
 	config := DefaultFetchConfig()
+	config.AllowLocalhost = true // tests use httptest servers on 127.0.0.1
 	tool := NewFetchTool(config)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -358,5 +370,119 @@ func TestFetch_ContextCancellation(t *testing.T) {
 
 	if result.Error == "" {
 		t.Fatal("Expected error for cancelled context, got none")
+	}
+}
+func TestFetch_BlocksLocalhostByDefault(t *testing.T) {
+	config := DefaultFetchConfig()
+	// AllowLocalhost is false by default
+	tool := NewFetchTool(config)
+
+	call := agent.ToolCall{
+		ID:   "call_1",
+		Name: "fetch",
+		Arguments: []byte(`{"url": "http://localhost:8080/api"}`),
+	}
+
+	result, _ := tool.Executor.Execute(context.Background(), call)
+
+	if result.Error == "" {
+		t.Fatal("Expected error for localhost URL by default, got none")
+	}
+}
+
+func TestFetch_BlocksLoopbackIP(t *testing.T) {
+	config := DefaultFetchConfig()
+	tool := NewFetchTool(config)
+
+	call := agent.ToolCall{
+		ID:   "call_1",
+		Name: "fetch",
+		Arguments: []byte(`{"url": "http://127.0.0.1:8080/api"}`),
+	}
+
+	result, _ := tool.Executor.Execute(context.Background(), call)
+
+	if result.Error == "" {
+		t.Fatal("Expected error for 127.0.0.1 URL, got none")
+	}
+}
+
+func TestFetch_BlocksLinkLocal(t *testing.T) {
+	config := DefaultFetchConfig()
+	tool := NewFetchTool(config)
+
+	call := agent.ToolCall{
+		ID:   "call_1",
+		Name: "fetch",
+		Arguments: []byte(`{"url": "http://169.254.169.254/latest/meta-data"}`),
+	}
+
+	result, _ := tool.Executor.Execute(context.Background(), call)
+
+	if result.Error == "" {
+		t.Fatal("Expected error for link-local URL, got none")
+	}
+}
+
+func TestFetch_BlockedDomainWithPort(t *testing.T) {
+	// Domain blocked but with port should still be blocked
+	config := DefaultFetchConfig()
+	config.BlockedDomains = []string{"evil.com"}
+	tool := NewFetchTool(config)
+
+	call := agent.ToolCall{
+		ID:   "call_1",
+		Name: "fetch",
+		Arguments: []byte(`{"url": "http://evil.com:80/path"}`),
+	}
+
+	result, _ := tool.Executor.Execute(context.Background(), call)
+
+	if result.Error == "" {
+		t.Fatal("Expected error for blocked domain with port, got none")
+	}
+}
+
+func TestFetch_AllowedDomainsRespectsHost(t *testing.T) {
+	config := DefaultFetchConfig()
+	config.AllowedDomains = []string{"api.colombia.com"}
+	tool := NewFetchTool(config)
+
+	call := agent.ToolCall{
+		ID:   "call_1",
+		Name: "fetch",
+		Arguments: []byte(`{"url": "http://api.colombia.com/api/v1/Region"}`),
+	}
+
+	result, _ := tool.Executor.Execute(context.Background(), call)
+
+	if result.Error == "" {
+		// Should fail because domain not allowed
+		t.Fatal("Expected domain not in allowed list error, got none")
+	}
+}
+
+func TestFetch_BlocksRedirectToInternal(t *testing.T) {
+	// Create a server that redirects to an internal address (simulated)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "http://127.0.0.1:9999/", http.StatusFound)
+	}))
+	defer server.Close()
+
+	config := DefaultFetchConfig()
+	config.AllowLocalhost = true // allow the first server
+	tool := NewFetchTool(config)
+
+	call := agent.ToolCall{
+		ID:   "call_1",
+		Name: "fetch",
+		Arguments: []byte(`{"url": "` + server.URL + `"}`),
+	}
+
+	result, _ := tool.Executor.Execute(context.Background(), call)
+
+	// Should fail because redirect to internal IP is blocked by dialer Control
+	if result.Error == "" {
+		t.Fatal("Expected redirect to internal IP to be blocked, got none")
 	}
 }
